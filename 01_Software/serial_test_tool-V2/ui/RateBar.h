@@ -4,8 +4,7 @@
 #include <QString>
 #include <QWidget>
 
-// 指标卡片：标题、大号百分比与下方细进度条；文字始终保持高对比度。
-// 纯显示控件，用于结果页图形化展示丢包率/正确率/总成功率。
+// 紧凑型链路比率条：左侧指标名、右侧等宽百分比，下方 6px 圆角进度条。
 class RateBar : public QWidget
 {
     Q_OBJECT

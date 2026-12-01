@@ -9,15 +9,19 @@
 #include "core/PlanAssessment.h"
 #include "core/TestPlan.h"
 #include "core/TestVerdict.h"
+#include "ui/AppStyle.h"
 #include "ui/CommandTreeBuilder.h"
+#include "ui/KpiTile.h"
 #include "ui/MultichannelDialog.h"
+#include "ui/SectionCard.h"
+#include "ui/StatusBadge.h"
+#include "ui/TestConfigPanel.h"
 #include "ui/TestStatsTables.h"
 
 #include <QAbstractItemModel>
 #include <QAbstractItemView>
 #include <QAbstractScrollArea>
 #include <QBrush>
-#include <QButtonGroup>
 #include <QCheckBox>
 #include <QColor>
 #include <QComboBox>
@@ -26,27 +30,27 @@
 #include <QEvent>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGridLayout>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QListWidgetItem>
+#include <QMenu>
 #include <QMessageBox>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
-#include <QScrollArea>
 #include <QSettings>
 #include <QShowEvent>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStringList>
-#include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
 #include <QTreeWidget>
@@ -128,366 +132,347 @@ bool AutoSendPage::eventFilter(QObject *watched, QEvent *event)
 void AutoSendPage::buildUi()
 {
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(10, 10, 10, 10);
-    root->setSpacing(8);
+    root->setContentsMargins(14, 12, 14, 12);
+    root->setSpacing(10);
 
     auto *body = new QSplitter(Qt::Horizontal, this);
     body->setChildrenCollapsible(false);
     body->setHandleWidth(6);
+    body->addWidget(buildPlaylistPanel(this));
+    body->addWidget(buildRightWorkbench(this));
+    body->setStretchFactor(0, 7);
+    body->setStretchFactor(1, 5);
+    body->setSizes({680, 470});
     root->addWidget(body, 1);
 
-    auto *detailTabs = new QTabWidget;
-    detailTabs->addTab(buildSettingsTab(), QStringLiteral("测试设置"));
-    detailTabs->addTab(buildLiveStatsTab(), QStringLiteral("实时统计"));
-    connect(m_engine, &AutoSendEngine::started, detailTabs, [detailTabs] { detailTabs->setCurrentIndex(1); });
-
-    body->addWidget(buildPlaylistPanel(this));
-    body->addWidget(detailTabs);
-    body->setStretchFactor(0, 3);
-    body->setStretchFactor(1, 2);
-    body->setSizes({710, 480});
-
-    auto *ctrlLayout = new QHBoxLayout;
-    m_startButton = new QPushButton(QStringLiteral("开始测试"), this);
-    m_startButton->setProperty("role", "primary");
-    m_startButton->setMinimumWidth(132);
-    m_pauseButton = new QPushButton(QStringLiteral("暂停"), this);
-    m_pauseButton->setObjectName(QStringLiteral("pauseTest"));
-    m_pauseButton->setEnabled(false);
-    m_stopButton = new QPushButton(QStringLiteral("停止"), this);
-    m_stopButton->setProperty("role", "danger");
-    m_stopButton->setEnabled(false);
-    m_fullLogCheck = new QCheckBox(QStringLiteral("保存全量日志"), this);
-    m_fullLogCheck->setToolTip(QStringLiteral("勾选后每一轮收发都写入日志文件，体积较大，默认关闭。"));
-    m_stateLabel = new QLabel(QStringLiteral("状态：空闲"), this);
-    ctrlLayout->addWidget(m_startButton);
-    ctrlLayout->addWidget(m_pauseButton);
-    ctrlLayout->addWidget(m_stopButton);
-    ctrlLayout->addSpacing(12);
-    ctrlLayout->addWidget(m_fullLogCheck);
-    ctrlLayout->addSpacing(16);
-    ctrlLayout->addWidget(m_stateLabel);
-    ctrlLayout->addStretch(1);
-    root->addLayout(ctrlLayout);
-
-    m_progress = new QProgressBar(this);
-    m_progress->setTextVisible(false);
-    m_progress->setRange(0, 100);
-    m_progress->setValue(0);
-    root->addWidget(m_progress);
-
-    m_etaLabel = new QLabel(QStringLiteral("剩余 - / 预计 -"), this);
-    m_etaLabel->setStyleSheet(QStringLiteral("color:#555;"));
-    root->addWidget(m_etaLabel);
+    root->addWidget(buildControlBar(this));
 }
 
 QWidget *AutoSendPage::buildPlaylistPanel(QWidget *parent)
 {
-    auto *cmdGroup = new QGroupBox(QStringLiteral("轮询清单"), parent);
-    auto *cmdLayout = new QVBoxLayout(cmdGroup);
-    auto *hint = new QLabel(
-        QStringLiteral("选择指令加入清单，按右侧顺序循环发送。支持多选、双击加入和拖动排序。"), cmdGroup);
-    hint->setWordWrap(true);
-    hint->setStyleSheet(QStringLiteral("color:#666;"));
-    cmdLayout->addWidget(hint);
+    auto *card = new SectionCard(QStringLiteral("测试轮询清单"),
+                                 QStringLiteral("双击加入 · 拖动调整执行顺序"), parent);
 
-    auto *planBar = new QHBoxLayout;
-    m_generatePlan = new QPushButton(QStringLiteral("多通道计划…"), cmdGroup);
-    m_generatePlan->setObjectName("generatePlan");
-    m_generatePlan->setProperty("role", "primary");
-    m_openPlan = new QPushButton(QStringLiteral("打开计划"), cmdGroup);
-    m_savePlan = new QPushButton(QStringLiteral("保存计划"), cmdGroup);
-    planBar->addWidget(m_generatePlan);
-    planBar->addWidget(m_openPlan);
-    planBar->addWidget(m_savePlan);
-    planBar->addStretch();
-    cmdLayout->addLayout(planBar);
+    m_generatePlan = new QPushButton(QStringLiteral("多通道计划…"), card);
+    m_generatePlan->setObjectName(QStringLiteral("generatePlan"));
+    m_generatePlan->setProperty("role", QStringLiteral("softPrimary"));
+    m_planMenuButton = new QPushButton(QStringLiteral("计划管理"), card);
+    m_planMenuButton->setProperty("hasMenu", true);
+    auto *planMenu = new QMenu(m_planMenuButton);
+    QAction *openAct = planMenu->addAction(QStringLiteral("打开计划…"));
+    QAction *saveAct = planMenu->addAction(QStringLiteral("保存计划…"));
+    connect(openAct, &QAction::triggered, this, &AutoSendPage::openPlan);
+    connect(saveAct, &QAction::triggered, this, &AutoSendPage::savePlan);
+    m_planMenuButton->setMenu(planMenu);
+    card->addHeaderWidget(m_generatePlan);
+    card->addHeaderWidget(m_planMenuButton);
 
-    m_planSummary = new QLabel(cmdGroup);
+    m_planSummary = new QLabel(card);
     m_planSummary->setWordWrap(true);
-    m_planSummary->setObjectName("testPlanSummary");
-    cmdLayout->addWidget(m_planSummary);
+    m_planSummary->setObjectName(QStringLiteral("testPlanSummary"));
+    m_planSummary->setProperty("role", QStringLiteral("muted"));
+    card->bodyLayout()->addWidget(m_planSummary);
+
+    auto *split = new QSplitter(Qt::Horizontal, card);
+    split->setChildrenCollapsible(false);
+    split->setHandleWidth(8);
+
+    // 左侧：搜索 + 指令库树 + 加入按钮
+    auto *libPane = new QWidget(split);
+    auto *libLayout = new QVBoxLayout(libPane);
+    libLayout->setContentsMargins(0, 0, 2, 0);
+    libLayout->setSpacing(6);
 
     auto *searchRow = new QHBoxLayout;
-    m_searchEdit = new QLineEdit(cmdGroup);
+    searchRow->setSpacing(6);
+    m_searchEdit = new QLineEdit(libPane);
     m_searchEdit->setClearButtonEnabled(true);
-    m_searchEdit->setPlaceholderText(QStringLiteral("搜索名称 / 编号 / 发送内容"));
-    searchRow->addWidget(new QLabel(QStringLiteral("搜索"), cmdGroup));
+    m_searchEdit->setPlaceholderText(QStringLiteral("搜索指令名称 / 编号 / 发送内容"));
+    m_addToPlaylist = new QPushButton(QStringLiteral("+ 加入"), libPane);
+    m_addToPlaylist->setProperty("role", QStringLiteral("softPrimary"));
+    m_addToPlaylist->setProperty("compact", true);
+    m_addToPlaylist->setToolTip(QStringLiteral("将左侧选中的指令加入右侧执行顺序"));
     searchRow->addWidget(m_searchEdit, 1);
-    cmdLayout->addLayout(searchRow);
+    searchRow->addWidget(m_addToPlaylist);
+    libLayout->addLayout(searchRow);
 
-    auto *split = new QSplitter(Qt::Horizontal, cmdGroup);
-    m_libraryTree = new QTreeWidget;
+    m_libraryTree = new QTreeWidget(libPane);
     m_libraryTree->setColumnCount(2);
-    m_libraryTree->setHeaderLabels({QStringLiteral("指令库"), QStringLiteral("发送内容")});
+    m_libraryTree->setHeaderLabels({QStringLiteral("候选指令库"), QStringLiteral("发送内容")});
     m_libraryTree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_libraryTree->setColumnWidth(1, 140);
-    // 完整报文在下方预览，列表优先给指令名称留空间。
+    m_libraryTree->setColumnWidth(1, 120);
     m_libraryTree->setColumnHidden(1, true);
     m_libraryTree->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_libraryTree->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_libraryTree->setUniformRowHeights(true);
-    m_libraryTree->setMinimumWidth(220);
+    m_libraryTree->setMinimumWidth(210);
     m_libraryTree->setAlternatingRowColors(true);
     m_libraryTree->setSizeAdjustPolicy(QAbstractScrollArea::AdjustIgnored);
+    libLayout->addWidget(m_libraryTree, 1);
 
-    auto *mid = new QWidget;
-    auto *midLayout = new QVBoxLayout(mid);
-    midLayout->setContentsMargins(4, 24, 4, 0);
-    midLayout->setSpacing(6);
-    m_addToPlaylist = new QPushButton(QStringLiteral("加入 →"), mid);
-    m_playlistUp = new QPushButton(QStringLiteral("上移"), mid);
-    m_playlistDown = new QPushButton(QStringLiteral("下移"), mid);
-    m_playlistRemove = new QPushButton(QStringLiteral("移除"), mid);
-    m_playlistClear = new QPushButton(QStringLiteral("清空"), mid);
-    midLayout->addWidget(m_addToPlaylist);
-    midLayout->addWidget(m_playlistUp);
-    midLayout->addWidget(m_playlistDown);
-    midLayout->addWidget(m_playlistRemove);
-    midLayout->addWidget(m_playlistClear);
-    midLayout->addStretch(1);
-    mid->setMaximumWidth(96);
+    // 右侧：执行顺序队列（紧凑行内按钮 + 卡片行样式）
+    auto *queuePane = new QWidget(split);
+    auto *queueLayout = new QVBoxLayout(queuePane);
+    queueLayout->setContentsMargins(2, 0, 0, 0);
+    queueLayout->setSpacing(6);
 
-    auto *right = new QWidget;
-    auto *rightLayout = new QVBoxLayout(right);
-    rightLayout->setContentsMargins(0, 0, 0, 0);
-    rightLayout->setSpacing(4);
-    rightLayout->addWidget(new QLabel(QStringLiteral("发送顺序"), right));
-    m_playlist = new QListWidget(right);
-    m_playlist->setObjectName("testPlaylist");
+    auto *queueBar = new QHBoxLayout;
+    queueBar->setSpacing(4);
+    auto *queueTitle = new QLabel(QStringLiteral("执行顺序"), queuePane);
+    queueTitle->setProperty("role", QStringLiteral("cardTitle"));
+    m_playlistUp = new QPushButton(QStringLiteral("↑"), queuePane);
+    m_playlistUp->setToolTip(QStringLiteral("上移"));
+    m_playlistUp->setProperty("role", QStringLiteral("ghost"));
+    m_playlistUp->setProperty("compact", true);
+    m_playlistDown = new QPushButton(QStringLiteral("↓"), queuePane);
+    m_playlistDown->setToolTip(QStringLiteral("下移"));
+    m_playlistDown->setProperty("role", QStringLiteral("ghost"));
+    m_playlistDown->setProperty("compact", true);
+    m_playlistRemove = new QPushButton(QStringLiteral("移除"), queuePane);
+    m_playlistRemove->setProperty("role", QStringLiteral("ghost"));
+    m_playlistRemove->setProperty("compact", true);
+    m_playlistClear = new QPushButton(QStringLiteral("清空"), queuePane);
+    m_playlistClear->setProperty("role", QStringLiteral("danger"));
+    m_playlistClear->setProperty("compact", true);
+    queueBar->addWidget(queueTitle);
+    queueBar->addStretch(1);
+    queueBar->addWidget(m_playlistUp);
+    queueBar->addWidget(m_playlistDown);
+    queueBar->addWidget(m_playlistRemove);
+    queueBar->addWidget(m_playlistClear);
+    queueLayout->addLayout(queueBar);
+
+    m_playlist = new QListWidget(queuePane);
+    m_playlist->setObjectName(QStringLiteral("testPlaylist"));
     m_playlist->setSelectionMode(QAbstractItemView::SingleSelection);
     m_playlist->setDragDropMode(QAbstractItemView::InternalMove);
     m_playlist->setDefaultDropAction(Qt::MoveAction);
+    m_playlist->setMinimumWidth(220);
     m_playlist->viewport()->installEventFilter(this);
-    rightLayout->addWidget(m_playlist, 1);
+    queueLayout->addWidget(m_playlist, 1);
 
-    split->addWidget(m_libraryTree);
-    split->addWidget(mid);
-    split->addWidget(right);
-    split->setStretchFactor(0, 3);
-    split->setStretchFactor(1, 0);
-    split->setStretchFactor(2, 2);
-    split->setChildrenCollapsible(false);
-    split->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    split->setMinimumHeight(180);
-    split->setSizes({290, 82, 240});
-    cmdLayout->addWidget(split, 1);
+    split->addWidget(libPane);
+    split->addWidget(queuePane);
+    split->setStretchFactor(0, 1);
+    split->setStretchFactor(1, 1);
+    split->setMinimumHeight(200);
+    split->setSizes({330, 310});
+    card->bodyLayout()->addWidget(split, 1);
 
-    auto *previewHost = new QWidget(cmdGroup);
-    previewHost->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
-    auto *previewForm = new QFormLayout(previewHost);
-    previewForm->setContentsMargins(0, 8, 0, 0);
-    m_sendPreview = new QLabel(previewHost);
-    m_replyPreview = new QLabel(previewHost);
+    // 底部选中报文速览
+    auto *previewCard = new QFrame(card);
+    previewCard->setProperty("role", QStringLiteral("subtleCard"));
+    auto *previewForm = new QFormLayout(previewCard);
+    previewForm->setContentsMargins(10, 8, 10, 8);
+    previewForm->setVerticalSpacing(6);
+    previewForm->setHorizontalSpacing(10);
+
+    m_sendPreview = new QLabel(previewCard);
     m_sendPreview->setWordWrap(true);
     m_sendPreview->setTextFormat(Qt::PlainText);
-    m_replyPreview->setTextFormat(Qt::PlainText);
-    m_sendPreview->setProperty("role", "code");
-    m_replyPreview->setProperty("role", "code");
+    m_sendPreview->setProperty("role", QStringLiteral("code"));
     m_sendPreview->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_replyPreview->setTextInteractionFlags(Qt::TextSelectableByMouse);
+
+    m_replyPreview = new QLabel(previewCard);
     m_replyPreview->setWordWrap(true);
-    auto *replyRow = new QHBoxLayout;
-    replyRow->addWidget(m_replyPreview, 1);
-    m_fillExpectedButton = new QPushButton(QStringLiteral("填入最近接收"), previewHost);
-    m_fillExpectedButton->setToolTip(QStringLiteral("把最近一包接收数据写入当前预览指令的正确回复"));
-    m_favButton = new QPushButton(QStringLiteral("☆ 常用"), previewHost);
+    m_replyPreview->setTextFormat(Qt::PlainText);
+    m_replyPreview->setProperty("role", QStringLiteral("code"));
+    m_replyPreview->setTextInteractionFlags(Qt::TextSelectableByMouse);
+
+    auto *sendRow = new QHBoxLayout;
+    sendRow->setSpacing(6);
+    sendRow->addWidget(m_sendPreview, 1);
+    m_favButton = new QPushButton(QStringLiteral("☆ 常用"), previewCard);
     m_favButton->setToolTip(QStringLiteral("把当前预览指令加入或移出常用"));
+    sendRow->addWidget(m_favButton);
+
+    auto *replyRow = new QHBoxLayout;
+    replyRow->setSpacing(6);
+    replyRow->addWidget(m_replyPreview, 1);
+    m_fillExpectedButton = new QPushButton(QStringLiteral("填入最近接收"), previewCard);
+    m_fillExpectedButton->setToolTip(QStringLiteral("把最近一包接收数据写入当前预览指令的正确回复"));
     replyRow->addWidget(m_fillExpectedButton);
-    replyRow->addWidget(m_favButton);
-    m_matchHint = new QLabel(previewHost);
+
+    m_matchHint = new QLabel(previewCard);
     m_matchHint->setWordWrap(true);
-    m_matchHint->setStyleSheet(QStringLiteral("color:#666;"));
-    previewForm->addRow(QStringLiteral("发送内容"), m_sendPreview);
-    previewForm->addRow(QStringLiteral("正确回复"), replyRow);
+    m_matchHint->setProperty("role", QStringLiteral("muted"));
+
+    previewForm->addRow(QStringLiteral("发送帧"), sendRow);
+    previewForm->addRow(QStringLiteral("期望回复"), replyRow);
     previewForm->addRow(QString(), m_matchHint);
-    cmdLayout->addWidget(previewHost);
-    return cmdGroup;
+    card->bodyLayout()->addWidget(previewCard);
+
+    return card;
 }
 
-QWidget *AutoSendPage::buildSettingsTab()
+QWidget *AutoSendPage::buildRightWorkbench(QWidget *parent)
 {
-    auto *details = new QWidget;
-    auto *detailLayout = new QVBoxLayout(details);
-    detailLayout->setContentsMargins(6, 0, 6, 0);
-    detailLayout->setSpacing(10);
+    auto *col = new QWidget(parent);
+    col->setMinimumWidth(430);
+    auto *layout = new QVBoxLayout(col);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(10);
 
-    auto *modeGroup = new QGroupBox(QStringLiteral("测试模式"), details);
-    auto *modeLayout = new QHBoxLayout(modeGroup);
-    m_detectRadio = new QRadioButton(QStringLiteral("稳定性检测"), modeGroup);
-    m_detectRadio->setToolTip(QStringLiteral("一发一收：发一条→等回复或超时→再发下一条，统计丢包率/正确率。\n"
-                                             "实际间隔 = 设备回复耗时 + 设定间隔。"));
-    m_stressRadio = new QRadioButton(QStringLiteral("纯发送压测"), modeGroup);
-    m_stressRadio->setToolTip(QStringLiteral("按间隔连发、不等回复，只统计发送次数。用于压测最高发送速率。"));
-    m_detectRadio->setChecked(true);
-    auto *modeGroupBtns = new QButtonGroup(modeGroup);
-    modeGroupBtns->addButton(m_detectRadio);
-    modeGroupBtns->addButton(m_stressRadio);
-    modeLayout->addWidget(m_detectRadio);
-    modeLayout->addWidget(m_stressRadio);
-    modeLayout->addStretch(1);
-    detailLayout->addWidget(modeGroup);
+    // 上：测试策略与参数（.ui 表单）
+    auto *cfgCard = new SectionCard(QStringLiteral("测试策略与参数"), QString(), col);
+    m_configPanel = new TestConfigPanel(cfgCard);
+    m_detectRadio = m_configPanel->detectRadio();
+    m_stressRadio = m_configPanel->stressRadio();
+    m_intervalSpin = m_configPanel->intervalSpin();
+    m_stopCountRadio = m_configPanel->stopCountRadio();
+    m_stopDurationRadio = m_configPanel->stopDurationRadio();
+    m_countSpin = m_configPanel->countSpin();
+    m_countUnit = m_configPanel->countUnit();
+    m_durationSpin = m_configPanel->durationSpin();
+    m_durationUnit = m_configPanel->durationUnit();
+    m_timeoutModeCombo = m_configPanel->timeoutModeCombo();
+    m_timeoutSpin = m_configPanel->timeoutSpin();
+    m_passMinSuccess = m_configPanel->passMinSuccess();
+    m_passMaxLoss = m_configPanel->passMaxLoss();
+    cfgCard->bodyLayout()->addWidget(m_configPanel);
+    layout->addWidget(cfgCard);
 
-    auto *paramGroup = new QGroupBox(QStringLiteral("测试参数"), details);
-    auto *paramLayout = new QGridLayout(paramGroup);
-    m_intervalSpin = new QSpinBox(paramGroup);
-    m_intervalSpin->setRange(1, 5000);
-    m_intervalSpin->setValue(100);
-    m_intervalSpin->setSuffix(QStringLiteral(" ms"));
+    // 下：实时遥测预览（与参数同屏，取消 Tab 嵌套）
+    auto *liveCard = new SectionCard(QStringLiteral("实时遥测预览"), QString(), col);
+    m_verdictBadge = new StatusBadge(QStringLiteral("待测试"), StatusBadge::Tone::Neutral, liveCard);
+    liveCard->addHeaderWidget(m_verdictBadge);
 
-    m_stopCountRadio = new QRadioButton(QStringLiteral("按次数"), paramGroup);
-    m_stopDurationRadio = new QRadioButton(QStringLiteral("按时长"), paramGroup);
-    m_stopCountRadio->setChecked(true);
-    auto *stopGroup = new QButtonGroup(paramGroup);
-    stopGroup->addButton(m_stopCountRadio);
-    stopGroup->addButton(m_stopDurationRadio);
-    m_countSpin = new QSpinBox(paramGroup);
-    m_countSpin->setRange(1, 10000000);
-    m_countSpin->setValue(100);
-    m_countSpin->setGroupSeparatorShown(true);
-    m_countSpin->setToolTip(QStringLiteral("总发送条数。清单有 3 条、次数 300，则大约每条发 100 次。"));
-    m_countUnit = new QComboBox(paramGroup);
-    m_countUnit->setObjectName("countUnit");
-    m_countUnit->addItems({QStringLiteral("总发送条数"), QStringLiteral("遍历轮数")});
+    auto *kpiGrid = new QGridLayout;
+    kpiGrid->setSpacing(6);
+    m_kpiSentMatch = new KpiTile(QStringLiteral("已发 / 匹配"), QStringLiteral("0 / 0"), true, liveCard);
+    m_kpiSuccess = new KpiTile(QStringLiteral("总成功率"), QStringLiteral("N/A"), true, liveCard);
+    m_kpiLoss = new KpiTile(QStringLiteral("丢包率"), QStringLiteral("N/A"), true, liveCard);
+    m_kpiAvgResp = new KpiTile(QStringLiteral("平均首字节"), QStringLiteral("—"), true, liveCard);
+    kpiGrid->addWidget(m_kpiSentMatch, 0, 0);
+    kpiGrid->addWidget(m_kpiSuccess, 0, 1);
+    kpiGrid->addWidget(m_kpiLoss, 1, 0);
+    kpiGrid->addWidget(m_kpiAvgResp, 1, 1);
+    kpiGrid->setColumnStretch(0, 1);
+    kpiGrid->setColumnStretch(1, 1);
+    liveCard->bodyLayout()->addLayout(kpiGrid);
 
-    m_durationSpin = new QSpinBox(paramGroup);
-    m_durationSpin->setRange(1, 172800);
-    m_durationSpin->setValue(10);
-    m_durationUnit = new QComboBox(paramGroup);
-    m_durationUnit->addItem(QStringLiteral("秒"), QStringLiteral("sec"));
-    m_durationUnit->addItem(QStringLiteral("分钟"), QStringLiteral("min"));
-    m_durationUnit->addItem(QStringLiteral("小时"), QStringLiteral("hour"));
-    m_durationUnit->setCurrentIndex(1);
+    auto *tableHeaderRow = new QHBoxLayout;
+    auto *segFrame = new QFrame(liveCard);
+    segFrame->setProperty("role", QStringLiteral("segmented"));
+    auto *segLayout = new QHBoxLayout(segFrame);
+    segLayout->setContentsMargins(2, 2, 2, 2);
+    segLayout->setSpacing(2);
+    m_liveSlotBtn = new QPushButton(QStringLiteral("分指令统计"), segFrame);
+    m_liveChannelBtn = new QPushButton(QStringLiteral("多通道明细"), segFrame);
+    for (auto *btn : {m_liveSlotBtn, m_liveChannelBtn}) {
+        btn->setProperty("role", QStringLiteral("segOption"));
+        btn->setCheckable(true);
+        segLayout->addWidget(btn);
+    }
+    tableHeaderRow->addWidget(segFrame);
+    tableHeaderRow->addStretch(1);
+    liveCard->bodyLayout()->addLayout(tableHeaderRow);
 
-    m_timeoutModeCombo = new QComboBox(paramGroup);
-    m_timeoutModeCombo->addItem(QStringLiteral("自动超时（间隔×2）"), QStringLiteral("auto"));
-    m_timeoutModeCombo->addItem(QStringLiteral("手动超时"), QStringLiteral("manual"));
-    m_timeoutSpin = new QSpinBox(paramGroup);
-    m_timeoutSpin->setRange(10, 5000);
-    m_timeoutSpin->setValue(200);
-    m_timeoutSpin->setSuffix(QStringLiteral(" ms"));
-
-    paramLayout->addWidget(new QLabel(QStringLiteral("间隔"), paramGroup), 0, 0);
-    paramLayout->addWidget(m_intervalSpin, 0, 1);
-    paramLayout->addWidget(m_stopCountRadio, 1, 0);
-    paramLayout->addWidget(m_countSpin, 1, 1);
-    paramLayout->addWidget(m_countUnit, 1, 2);
-    paramLayout->addWidget(m_stopDurationRadio, 2, 0);
-    paramLayout->addWidget(m_durationSpin, 2, 1);
-    paramLayout->addWidget(m_durationUnit, 2, 2);
-    paramLayout->addWidget(new QLabel(QStringLiteral("超时"), paramGroup), 3, 0);
-    paramLayout->addWidget(m_timeoutModeCombo, 3, 1, 1, 2);
-    paramLayout->addWidget(m_timeoutSpin, 4, 1, 1, 2);
-    paramLayout->setColumnStretch(1, 1);
-    detailLayout->addWidget(paramGroup);
-
-    auto *passGroup = new QGroupBox(QStringLiteral("合格线（仅稳定性检测）"), details);
-    auto *passLayout = new QGridLayout(passGroup);
-    m_passMinSuccess = new QDoubleSpinBox(passGroup);
-    m_passMinSuccess->setRange(0.0, 100.0);
-    m_passMinSuccess->setDecimals(2);
-    m_passMinSuccess->setSuffix(QStringLiteral(" %"));
-    m_passMinSuccess->setValue(99.0);
-    m_passMaxLoss = new QDoubleSpinBox(passGroup);
-    m_passMaxLoss->setRange(0.0, 100.0);
-    m_passMaxLoss->setDecimals(2);
-    m_passMaxLoss->setSuffix(QStringLiteral(" %"));
-    m_passMaxLoss->setValue(1.0);
-    m_verdictLabel = new QLabel(QStringLiteral("判定：—"), passGroup);
-    m_verdictLabel->setStyleSheet(QStringLiteral("font-size:16px; font-weight:bold;"));
-    m_verdictLabel->setWordWrap(true);
-    passLayout->addWidget(new QLabel(QStringLiteral("总成功率 ≥"), passGroup), 0, 0);
-    passLayout->addWidget(m_passMinSuccess, 0, 1);
-    passLayout->addWidget(new QLabel(QStringLiteral("丢包率 ≤"), passGroup), 1, 0);
-    passLayout->addWidget(m_passMaxLoss, 1, 1);
-    passLayout->addWidget(m_verdictLabel, 2, 0, 1, 2);
-    detailLayout->addWidget(passGroup);
-    detailLayout->addStretch(1);
-
-    auto *scroll = new QScrollArea;
-    scroll->setWidgetResizable(true);
-    scroll->setWidget(details);
-    scroll->setMinimumWidth(430);
-    return scroll;
-}
-
-QWidget *AutoSendPage::buildLiveStatsTab()
-{
-    auto *runDetails = new QWidget;
-    auto *runLayout = new QVBoxLayout(runDetails);
-    runLayout->setContentsMargins(6, 0, 6, 0);
-    runLayout->setSpacing(10);
-
-    auto *statGroup = new QGroupBox(QStringLiteral("实时统计"), runDetails);
-    auto *grid = new QGridLayout(statGroup);
-    auto makeStat = [&](const QString &name, int r, int c) {
-        grid->addWidget(new QLabel(name, statGroup), r * 2, c);
-        auto *val = new QLabel(QStringLiteral("0"), statGroup);
-        val->setProperty("role", "metric");
-        val->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        grid->addWidget(val, r * 2 + 1, c);
-        return val;
-    };
-    m_statSent = makeStat(QStringLiteral("已发送"), 0, 0);
-    m_statRecv = makeStat(QStringLiteral("已接收"), 0, 1);
-    m_statTimeout = makeStat(QStringLiteral("超时(丢包)"), 0, 2);
-    m_statMatch = makeStat(QStringLiteral("匹配成功"), 1, 0);
-    m_statMismatch = makeStat(QStringLiteral("回复错误"), 1, 1);
-    m_statPending = makeStat(QStringLiteral("在途/未完成"), 1, 2);
-    m_statLoss = makeStat(QStringLiteral("丢包率"), 2, 0);
-    m_statCorrect = makeStat(QStringLiteral("回复正确率"), 2, 1);
-    m_statSuccess = makeStat(QStringLiteral("总成功率"), 2, 2);
-    auto *respTitle = new QLabel(QStringLiteral("首字节响应时间（仅成功轮）"), statGroup);
-    respTitle->setStyleSheet(QStringLiteral("color:#555;"));
-    grid->addWidget(respTitle, 6, 0, 1, 3);
-    m_statRespMin = makeStat(QStringLiteral("最小"), 4, 0);
-    m_statRespAvg = makeStat(QStringLiteral("平均"), 4, 1);
-    m_statRespMax = makeStat(QStringLiteral("最大"), 4, 2);
-    runLayout->addWidget(statGroup);
-
-    runLayout->addWidget(new QLabel(QStringLiteral("分指令统计"), runDetails));
-    m_slotTable = new QTableWidget(runDetails);
+    m_liveStack = new QStackedWidget(liveCard);
+    m_slotTable = new QTableWidget(m_liveStack);
     m_slotTable->setColumnCount(6);
     m_slotTable->setHorizontalHeaderLabels({QStringLiteral("指令"), QStringLiteral("已发送"),
                                             QStringLiteral("匹配"), QStringLiteral("超时"),
                                             QStringLiteral("总成功率"), QStringLiteral("丢包率")});
-    m_slotTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Interactive);
-    m_slotTable->horizontalHeader()->setMinimumSectionSize(72);
-    m_slotTable->setColumnWidth(0, 180);
-    m_slotTable->setMinimumHeight(140);
-    m_slotTable->setMaximumHeight(180);
-    m_slotTable->setAlternatingRowColors(true);
-    for (int i = 1; i < 6; ++i) {
-        m_slotTable->setColumnWidth(i, 80);
+    m_slotTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    m_slotTable->horizontalHeader()->setMinimumSectionSize(50);
+    for (int col = 1; col < 6; ++col) {
+        m_slotTable->horizontalHeader()->setSectionResizeMode(col, QHeaderView::ResizeToContents);
     }
+    m_slotTable->setMinimumHeight(110);
+    m_slotTable->setAlternatingRowColors(true);
     m_slotTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_slotTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_slotTable->verticalHeader()->setVisible(false);
-    runLayout->addWidget(m_slotTable);
 
-    m_channelTable = new QTableWidget(runDetails);
-    m_channelTable->setObjectName("channelResults");
-    TestStatsTables::configureChannelTable(m_channelTable, 180);
-    runLayout->addWidget(m_channelTable);
+    m_channelTable = new QTableWidget(m_liveStack);
+    m_channelTable->setObjectName(QStringLiteral("channelResults"));
+    TestStatsTables::configureChannelTable(m_channelTable, 120);
 
-    m_lastReplyLabel = new QLabel(QStringLiteral("最近成功回复：-"), runDetails);
+    m_liveStack->addWidget(m_slotTable);
+    m_liveStack->addWidget(m_channelTable);
+    liveCard->bodyLayout()->addWidget(m_liveStack, 1);
+
+    m_lastReplyLabel = new QLabel(QStringLiteral("最近成功回复：-"), liveCard);
+    m_lastReplyLabel->setProperty("role", QStringLiteral("code"));
     m_lastReplyLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_lastReplyLabel->setWordWrap(true);
     m_lastReplyLabel->setTextFormat(Qt::PlainText);
-    runLayout->addWidget(m_lastReplyLabel);
-    runLayout->addStretch();
+    liveCard->bodyLayout()->addWidget(m_lastReplyLabel);
 
-    auto *runScroll = new QScrollArea;
-    runScroll->setWidgetResizable(true);
-    runScroll->setWidget(runDetails);
-    return runScroll;
+    layout->addWidget(liveCard, 1);
+    switchLiveTab(0);
+    return col;
+}
+
+QWidget *AutoSendPage::buildControlBar(QWidget *parent)
+{
+    auto *bar = new QFrame(parent);
+    bar->setProperty("role", QStringLiteral("card"));
+    auto *layout = new QHBoxLayout(bar);
+    layout->setContentsMargins(14, 10, 14, 10);
+    layout->setSpacing(12);
+
+    m_startButton = new QPushButton(QStringLiteral("开始测试"), bar);
+    m_startButton->setProperty("role", QStringLiteral("primary"));
+    m_startButton->setIcon(AppStyle::tintedIcon(QStringLiteral(":/icons/play.svg"), Qt::white, 14));
+    m_startButton->setIconSize(QSize(14, 14));
+    m_startButton->setMinimumWidth(120);
+    m_pauseButton = new QPushButton(QStringLiteral("暂停"), bar);
+    m_pauseButton->setObjectName(QStringLiteral("pauseTest"));
+    m_pauseButton->setEnabled(false);
+    m_stopButton = new QPushButton(QStringLiteral("停止"), bar);
+    m_stopButton->setProperty("role", QStringLiteral("danger"));
+    m_stopButton->setEnabled(false);
+    m_fullLogCheck = new QCheckBox(QStringLiteral("保存全量 CSV 日志"), bar);
+    m_fullLogCheck->setToolTip(QStringLiteral("勾选后每一轮收发都写入日志文件，体积较大，默认关闭。"));
+
+    auto *progressCol = new QVBoxLayout;
+    progressCol->setContentsMargins(0, 0, 0, 0);
+    progressCol->setSpacing(4);
+    auto *statusRow = new QHBoxLayout;
+    m_stateLabel = new QLabel(QStringLiteral("状态：空闲"), bar);
+    m_etaLabel = new QLabel(QStringLiteral("待开始；发送总数见计划摘要"), bar);
+    m_etaLabel->setProperty("role", QStringLiteral("muted"));
+    statusRow->addWidget(m_stateLabel);
+    statusRow->addStretch(1);
+    statusRow->addWidget(m_etaLabel);
+
+    m_progress = new QProgressBar(bar);
+    m_progress->setTextVisible(false);
+    m_progress->setRange(0, 100);
+    m_progress->setValue(0);
+
+    progressCol->addLayout(statusRow);
+    progressCol->addWidget(m_progress);
+
+    layout->addWidget(m_startButton);
+    layout->addWidget(m_pauseButton);
+    layout->addWidget(m_stopButton);
+    layout->addWidget(m_fullLogCheck);
+    layout->addLayout(progressCol, 1);
+
+    return bar;
+}
+
+void AutoSendPage::switchLiveTab(int index)
+{
+    m_liveStack->setCurrentIndex(index);
+    const QList<QPushButton *> tabs = {m_liveSlotBtn, m_liveChannelBtn};
+    for (int i = 0; i < tabs.size(); ++i) {
+        const bool active = (i == index);
+        tabs[i]->setChecked(active);
+        tabs[i]->setProperty("active", active);
+        AppStyle::repolish(tabs[i]);
+    }
 }
 
 void AutoSendPage::connectSignals()
 {
+    connect(m_liveSlotBtn, &QPushButton::clicked, this, [this] { switchLiveTab(0); });
+    connect(m_liveChannelBtn, &QPushButton::clicked, this, [this] { switchLiveTab(1); });
+
     connect(m_generatePlan, &QPushButton::clicked, this, &AutoSendPage::generateMultichannelPlan);
-    connect(m_savePlan, &QPushButton::clicked, this, &AutoSendPage::savePlan);
-    connect(m_openPlan, &QPushButton::clicked, this, &AutoSendPage::openPlan);
 
     connect(m_searchEdit, &QLineEdit::textChanged, this, &AutoSendPage::reloadCommands);
     connect(m_libraryTree, &QTreeWidget::itemSelectionChanged, this,
@@ -973,8 +958,7 @@ void AutoSendPage::onEngineState(AutoSendEngine::State state, const QString &tex
 void AutoSendPage::setControlsLocked(bool locked)
 {
     m_generatePlan->setEnabled(!locked);
-    m_savePlan->setEnabled(!locked);
-    m_openPlan->setEnabled(!locked);
+    m_planMenuButton->setEnabled(!locked);
     m_searchEdit->setEnabled(!locked);
     m_libraryTree->setEnabled(!locked);
     m_favButton->setEnabled(!locked);
@@ -1008,7 +992,17 @@ void AutoSendPage::updateVerdict()
         m_engine->state() != AutoSendEngine::State::Idle
             ? PlanAssessment::verdict(*m_engine)
             : TestVerdict::evaluatePlaylist(m_engine->statistics(), {}, detect, minS, maxL);
-    TestStatsTables::applyVerdictLabel(m_verdictLabel, v);
+
+    StatusBadge::Tone tone = StatusBadge::Tone::Neutral;
+    if (v.kind == TestVerdict::Kind::Pass) {
+        tone = StatusBadge::Tone::Success;
+    } else if (v.kind == TestVerdict::Kind::Fail) {
+        tone = StatusBadge::Tone::Error;
+    } else if (v.kind == TestVerdict::Kind::Insufficient && m_engine->statistics().sendCount() > 0) {
+        tone = StatusBadge::Tone::Warning;
+    }
+    m_verdictBadge->setStatus(QStringLiteral("判定：%1").arg(v.label), tone);
+    m_verdictBadge->setToolTip(v.detail);
 }
 
 void AutoSendPage::refreshStats()
@@ -1017,19 +1011,12 @@ void AutoSendPage::refreshStats()
         return;
     }
     const TestStatistics &s = m_engine->statistics();
-    m_statSent->setText(QString::number(s.sendCount()));
-    m_statPending->setText(m_engine->config().detectionEnabled ? QString::number(s.unresolvedCount())
-                                                               : QStringLiteral("—"));
-    m_statRecv->setText(QString::number(s.recvCount()));
-    m_statMatch->setText(QString::number(s.matchCount()));
-    m_statMismatch->setText(QString::number(s.mismatchCount()));
-    m_statTimeout->setText(QString::number(s.timeoutCount()));
-    m_statLoss->setText(s.lossRateText());
-    m_statCorrect->setText(s.correctRateText());
-    m_statSuccess->setText(s.successRateText());
-    m_statRespMin->setText(s.minRespText());
-    m_statRespAvg->setText(s.avgRespText());
-    m_statRespMax->setText(s.maxRespText());
+    m_kpiSentMatch->setValue(QStringLiteral("%1 / %2").arg(s.sendCount()).arg(s.matchCount()));
+    m_kpiSuccess->setValue(s.successRateText());
+    m_kpiLoss->setValue(s.lossRateText());
+    m_kpiLoss->setTone(s.timeoutCount() > 0 ? KpiTile::Tone::Error : KpiTile::Tone::Neutral);
+    m_kpiAvgResp->setValue(s.avgRespText());
+    m_kpiAvgResp->setTone(s.matchCount() > 0 ? KpiTile::Tone::Primary : KpiTile::Tone::Neutral);
 
     const bool running = m_engine->isRunning();
     if (!running || !m_verdictClock.isValid() || m_verdictClock.elapsed() >= kVerdictRefreshMs) {
@@ -1091,18 +1078,22 @@ void AutoSendPage::syncPlaylistView(int selectRow)
     m_playlist->clear();
     m_highlightedSlot = -1;
     const QList<CommandItem> &items = m_store.items();
+    const bool draggable = !m_store.hasGeneratedSteps();
     for (int i = 0; i < items.size(); ++i) {
         const CommandItem &cmd = items.at(i);
         auto *item =
             new QListWidgetItem(QStringLiteral("%1. %2").arg(i + 1).arg(cmd.commandName), m_playlist);
+        if (draggable) {
+            item->setIcon(QIcon(QStringLiteral(":/icons/grip.svg")));
+        }
         item->setData(Qt::UserRole, cmd.commandId);
         item->setData(kSnapshotRole, cmd.toJson());
         item->setData(kStoreIndexRole, i);
         item->setToolTip(cmd.description + QLatin1Char('\n') + cmd.sendData + QLatin1Char('\n')
                          + cmd.expectedReply);
     }
-    m_playlist->setDragDropMode(m_store.hasGeneratedSteps() ? QAbstractItemView::NoDragDrop
-                                                            : QAbstractItemView::InternalMove);
+    m_playlist->setDragDropMode(draggable ? QAbstractItemView::InternalMove
+                                          : QAbstractItemView::NoDragDrop);
     if (selectRow >= 0 && selectRow < m_playlist->count()) {
         m_playlist->setCurrentRow(selectRow);
     }
@@ -1225,7 +1216,7 @@ void AutoSendPage::highlightCurrentSlot()
             m_playlist->item(m_highlightedSlot)->setBackground(QBrush());
         }
         if (current >= 0 && current < m_playlist->count()) {
-            m_playlist->item(current)->setBackground(QColor(0xE3, 0xF2, 0xFD));
+            m_playlist->item(current)->setBackground(QColor(0xE8, 0xF0, 0xFE));
         }
         m_highlightedSlot = current;
     }

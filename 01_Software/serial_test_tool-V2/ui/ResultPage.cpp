@@ -4,35 +4,39 @@
 #include "core/CommandItem.h"
 #include "core/CsvUtil.h"
 #include "core/PacketBuilder.h"
-#include "core/TestVerdict.h"
 #include "core/PlanAssessment.h"
-#include <QJsonDocument>
+#include "core/TestVerdict.h"
+#include "ui/AppStyle.h"
+#include "ui/KpiTile.h"
 #include "ui/RateBar.h"
+#include "ui/SectionCard.h"
 #include "ui/SettingsPage.h"
+#include "ui/StatusBadge.h"
 #include "ui/TestStatsTables.h"
 #include "ui/TrendChart.h"
 
+#include <QAbstractItemView>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
-#include <QSaveFile>
-#include <QScrollBar>
 #include <QFileDialog>
-#include <QAbstractItemView>
-#include <QGroupBox>
 #include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QJsonDocument>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QSettings>
+#include <QSaveFile>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QSettings>
 #include <QShowEvent>
+#include <QStackedWidget>
 #include <QTableWidget>
 #include <QTextStream>
 #include <QTimer>
-#include <QVector>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -45,21 +49,29 @@ QString summaryText(const TestStatistics &s, bool detectionEnabled)
 {
     QString text = QStringLiteral("已发送 %1 | 已接收 %2 | 匹配成功 %3 | 回复错误 %4 | 超时(丢包) %5\n"
                                   "丢包率 %6　回复正确率 %7　总成功率 %8")
-                       .arg(s.sendCount()).arg(s.recvCount()).arg(s.matchCount())
-                       .arg(s.mismatchCount()).arg(s.timeoutCount())
+                       .arg(s.sendCount())
+                       .arg(s.recvCount())
+                       .arg(s.matchCount())
+                       .arg(s.mismatchCount())
+                       .arg(s.timeoutCount())
                        .arg(s.lossRateText(), s.correctRateText(), s.successRateText());
     if (detectionEnabled) {
         text += QStringLiteral("\n已结算 %1 | 在途/中断未完成 %2")
-                    .arg(s.completedCount()).arg(s.unresolvedCount());
+                    .arg(s.completedCount())
+                    .arg(s.unresolvedCount());
     }
     return text;
 }
 
 void setResponseValue(QLabel *label, const QString &text)
 {
-    label->setText(
-        QStringLiteral("%1 <span style='font-size:13px; font-weight:400; color:#637187;'>%2</span>")
-            .arg(text.section(QLatin1Char(' '), 0, 0), text.section(QLatin1Char(' '), 1)));
+    if (text == QStringLiteral("—")) {
+        label->setText(QStringLiteral("—"));
+    } else {
+        label->setText(
+            QStringLiteral("%1 <span style='font-size:12px; font-weight:400; color:#64748b;'>%2</span>")
+                .arg(text.section(QLatin1Char(' '), 0, 0), text.section(QLatin1Char(' '), 1)));
+    }
     label->setToolTip(text);
 }
 
@@ -92,6 +104,15 @@ ResultPage::ResultPage(AutoSendEngine *engine, QWidget *parent) : QWidget(parent
         clearAll();
         m_respTrend->clear();
         m_successTrend->clear();
+        const auto &cfg = m_engine->config();
+        if (cfg.detectionEnabled) {
+            m_successTrend->setReferenceLine(
+                cfg.passMinSuccessPercent,
+                QStringLiteral("%1% 合格线").arg(cfg.passMinSuccessPercent, 0, 'f', 1),
+                QColor("#d97706"));
+        } else {
+            m_successTrend->clearReferenceLine();
+        }
         m_verdictClock.invalidate();
     });
     connect(m_engine, &AutoSendEngine::stateChanged, this, &ResultPage::onState);
@@ -109,123 +130,206 @@ void ResultPage::buildUi()
     auto *content = new QWidget;
     auto *root = new QVBoxLayout(content);
     root->setSizeConstraint(QLayout::SetMinimumSize);
+    root->setContentsMargins(14, 12, 14, 12);
+    root->setSpacing(10);
     scroll->setWidget(content);
     pageLayout->addWidget(scroll);
-    root->setContentsMargins(10, 10, 10, 10);
-    root->setSpacing(8);
 
-    auto *top = new QHBoxLayout;
-    m_summary = new QLabel(this);
-    m_summary->setWordWrap(true);
-    m_summary->setMinimumHeight(48);
-    m_summary->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    top->addWidget(m_summary, 1);
-    m_exportButton = new QPushButton(QStringLiteral("导出报告"), this);
-    m_exportButton->setProperty("role", "primary");
-    m_openLogButton = new QPushButton(QStringLiteral("打开日志目录"), this);
-    m_clearButton = new QPushButton(QStringLiteral("清空明细"), this);
-    top->addWidget(m_exportButton, 0, Qt::AlignTop);
-    top->addWidget(m_openLogButton, 0, Qt::AlignTop);
-    top->addWidget(m_clearButton, 0, Qt::AlignTop);
-    root->addLayout(top);
+    // 1. Hero 判定横幅
+    auto *hero = new QFrame(content);
+    hero->setProperty("role", QStringLiteral("card"));
+    auto *heroLayout = new QHBoxLayout(hero);
+    heroLayout->setContentsMargins(14, 10, 14, 10);
+    heroLayout->setSpacing(12);
 
-    m_verdictLabel = new QLabel(QStringLiteral("判定：—"), this);
-    m_verdictLabel->setStyleSheet(QStringLiteral("font-size:16px; font-weight:bold;"));
-    m_verdictLabel->setWordWrap(true);
-    m_verdictLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    root->addWidget(m_verdictLabel);
+    m_verdictBadge = new StatusBadge(QStringLiteral("待测试"), StatusBadge::Tone::Neutral, hero);
+    auto *verdictTextCol = new QVBoxLayout;
+    verdictTextCol->setContentsMargins(0, 0, 0, 0);
+    verdictTextCol->setSpacing(2);
+    m_verdictTitle = new QLabel(QStringLiteral("等待测试结果"), hero);
+    m_verdictTitle->setProperty("role", QStringLiteral("cardTitle"));
+    m_verdictDetail = new QLabel(QStringLiteral("尚未开始测试"), hero);
+    m_verdictDetail->setProperty("role", QStringLiteral("muted"));
+    m_verdictDetail->setWordWrap(true);
+    m_verdictDetail->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    verdictTextCol->addWidget(m_verdictTitle);
+    verdictTextCol->addWidget(m_verdictDetail);
 
-    auto *responseGroup = new QGroupBox(QStringLiteral("首字节响应时间 · 仅成功轮"), this);
-    auto *responseLayout = new QHBoxLayout(responseGroup);
-    responseLayout->setSpacing(12);
-    const auto addResponse = [responseGroup, responseLayout](const QString &caption, const QString &name) {
-        auto *card = new QFrame(responseGroup);
-        card->setProperty("role", "responseCard");
+    m_clearButton = new QPushButton(QStringLiteral("清空明细"), hero);
+    m_openLogButton = new QPushButton(QStringLiteral("打开日志目录"), hero);
+    m_exportButton = new QPushButton(QStringLiteral("导出报告"), hero);
+    m_exportButton->setProperty("role", QStringLiteral("primary"));
+
+    heroLayout->addWidget(m_verdictBadge);
+    heroLayout->addLayout(verdictTextCol, 1);
+    heroLayout->addWidget(m_clearButton);
+    heroLayout->addWidget(m_openLogButton);
+    heroLayout->addWidget(m_exportButton);
+    root->addWidget(hero);
+
+    // 2. 六格紧凑 KPI 计数器
+    auto *kpiRow = new QGridLayout;
+    kpiRow->setSpacing(8);
+    m_kpiSent = new KpiTile(QStringLiteral("已发送"), QStringLiteral("0"), false, content);
+    m_kpiRecv = new KpiTile(QStringLiteral("已接收"), QStringLiteral("0"), false, content);
+    m_kpiMatch = new KpiTile(QStringLiteral("匹配成功"), QStringLiteral("0"), false, content);
+    m_kpiMismatch = new KpiTile(QStringLiteral("回复错误"), QStringLiteral("0"), false, content);
+    m_kpiTimeout = new KpiTile(QStringLiteral("超时(丢包)"), QStringLiteral("0"), false, content);
+    m_kpiSettled = new KpiTile(QStringLiteral("已结算 / 在途"), QStringLiteral("0 / 0"), false, content);
+
+    kpiRow->addWidget(m_kpiSent, 0, 0);
+    kpiRow->addWidget(m_kpiRecv, 0, 1);
+    kpiRow->addWidget(m_kpiMatch, 0, 2);
+    kpiRow->addWidget(m_kpiMismatch, 0, 3);
+    kpiRow->addWidget(m_kpiTimeout, 0, 4);
+    kpiRow->addWidget(m_kpiSettled, 0, 5);
+    for (int col = 0; col < 6; ++col) {
+        kpiRow->setColumnStretch(col, 1);
+    }
+    root->addLayout(kpiRow);
+
+    // 3. Bento 中部：左 5（首字节响应 + 链路质量比率），右 7（双趋势曲线）
+    auto *bentoRow = new QHBoxLayout;
+    bentoRow->setSpacing(10);
+
+    auto *leftCol = new QWidget(content);
+    leftCol->setMinimumWidth(366);
+    auto *leftLayout = new QVBoxLayout(leftCol);
+    leftLayout->setContentsMargins(0, 0, 0, 0);
+    leftLayout->setSpacing(10);
+
+    auto *respCard = new SectionCard(QStringLiteral("首字节响应时间"), QStringLiteral("仅统计成功轮"), leftCol);
+    auto *respRow = new QHBoxLayout;
+    respRow->setSpacing(8);
+    const auto addResponse = [respCard, respRow](const QString &caption, const QString &name) {
+        auto *card = new QFrame(respCard);
+        card->setProperty("role", QStringLiteral("responseCard"));
         auto *layout = new QVBoxLayout(card);
-        layout->setContentsMargins(12, 7, 12, 7);
-        layout->setSpacing(3);
+        layout->setContentsMargins(10, 8, 10, 8);
+        layout->setSpacing(2);
         auto *title = new QLabel(caption, card);
-        title->setProperty("role", "muted");
+        title->setProperty("role", QStringLiteral("muted"));
         auto *value = new QLabel(QStringLiteral("—"), card);
         value->setObjectName(name);
-        value->setProperty("role", "responseValue");
+        value->setProperty("role", QStringLiteral("responseValue"));
         value->setTextFormat(Qt::RichText);
         value->setTextInteractionFlags(Qt::TextSelectableByMouse);
         layout->addWidget(title);
         layout->addWidget(value);
-        responseLayout->addWidget(card, 1);
+        respRow->addWidget(card, 1);
         return value;
     };
     m_minResponse = addResponse(QStringLiteral("最小响应"), QStringLiteral("minResponseValue"));
     m_avgResponse = addResponse(QStringLiteral("平均响应"), QStringLiteral("avgResponseValue"));
     m_maxResponse = addResponse(QStringLiteral("最大响应"), QStringLiteral("maxResponseValue"));
-    root->addWidget(responseGroup);
+    respCard->bodyLayout()->addLayout(respRow);
+    leftLayout->addWidget(respCard);
 
-    auto *barGroup = new QGroupBox(QStringLiteral("关键指标"), this);
-    barGroup->setMinimumHeight(112);
-    auto *barLayout = new QHBoxLayout(barGroup);
-    barLayout->setSpacing(28);
-    m_lossBar = new RateBar(QStringLiteral("丢包率"), QColor(0xE0, 0x6C, 0x55), barGroup);
-    m_correctBar = new RateBar(QStringLiteral("回复正确率"), QColor(0x4C, 0xAF, 0x50), barGroup);
-    m_successBar = new RateBar(QStringLiteral("总成功率"), QColor(0x42, 0x85, 0xF4), barGroup);
-    barLayout->addWidget(m_lossBar);
-    barLayout->addWidget(m_correctBar);
-    barLayout->addWidget(m_successBar);
-    root->addWidget(barGroup);
+    auto *rateCard = new SectionCard(QStringLiteral("链路质量比率"), QString(), leftCol);
+    m_successBar = new RateBar(QStringLiteral("总成功率"), QColor("#2563eb"), rateCard);
+    m_correctBar = new RateBar(QStringLiteral("回复正确率"), QColor("#16a34a"), rateCard);
+    m_lossBar = new RateBar(QStringLiteral("丢包率"), QColor("#dc2626"), rateCard);
+    rateCard->bodyLayout()->addWidget(m_successBar);
+    rateCard->bodyLayout()->addWidget(m_correctBar);
+    rateCard->bodyLayout()->addWidget(m_lossBar);
+    leftLayout->addWidget(rateCard, 1);
 
-    auto *trendGroup = new QGroupBox(QStringLiteral("响应与成功率趋势"), this);
-    trendGroup->setMinimumHeight(185);
-    auto *trendLayout = new QHBoxLayout(trendGroup);
-    m_respTrend = new TrendChart(QStringLiteral("累计平均响应时间"), QColor(0x42, 0x85, 0xF4),
-                                 QStringLiteral("ms"), trendGroup);
-    m_successTrend = new TrendChart(QStringLiteral("累计总成功率"), QColor(0x1a, 0x7f, 0x37),
-                                    QStringLiteral("%"), trendGroup);
+    auto *trendCard = new SectionCard(QStringLiteral("实时趋势曲线"), QStringLiteral("最多保留最近 1200 点"), content);
+    auto *trendRow = new QHBoxLayout;
+    trendRow->setSpacing(10);
+    m_respTrend = new TrendChart(QStringLiteral("累计平均响应时间"), QColor("#2563eb"),
+                                 QStringLiteral("ms"), trendCard);
+    m_successTrend = new TrendChart(QStringLiteral("累计总成功率"), QColor("#16a34a"),
+                                    QStringLiteral("%"), trendCard);
     m_successTrend->setFixedMax(100.0);
-    trendLayout->addWidget(m_respTrend);
-    trendLayout->addWidget(m_successTrend);
-    root->addWidget(trendGroup);
-    m_respTrend->setMinimumHeight(130);
-    m_successTrend->setMinimumHeight(130);
+    trendRow->addWidget(m_respTrend, 1);
+    trendRow->addWidget(m_successTrend, 1);
+    trendCard->bodyLayout()->addLayout(trendRow, 1);
 
-    root->addWidget(new QLabel(QStringLiteral("分指令统计（轮询清单；单条时与整体相同）"), this));
-    m_slotTable = new QTableWidget(this);
+    bentoRow->addWidget(leftCol, 5);
+    bentoRow->addWidget(trendCard, 7);
+    root->addLayout(bentoRow);
+
+    // 4. 下部分段明细切换（分指令统计 / 多通道明细 / 异常明细）
+    auto *detailCard = new SectionCard(QStringLiteral("明细分析"), QStringLiteral("轮询单条时分指令与整体一致"), content);
+    auto *segFrame = new QFrame(detailCard);
+    segFrame->setProperty("role", QStringLiteral("segmented"));
+    auto *segLayout = new QHBoxLayout(segFrame);
+    segLayout->setContentsMargins(2, 2, 2, 2);
+    segLayout->setSpacing(2);
+
+    m_slotTabBtn = new QPushButton(QStringLiteral("分指令统计 (0)"), segFrame);
+    m_channelTabBtn = new QPushButton(QStringLiteral("多通道明细"), segFrame);
+    m_errorTabBtn = new QPushButton(QStringLiteral("异常明细 (0)"), segFrame);
+    for (auto *btn : {m_slotTabBtn, m_channelTabBtn, m_errorTabBtn}) {
+        btn->setProperty("role", QStringLiteral("segOption"));
+        btn->setCheckable(true);
+        segLayout->addWidget(btn);
+    }
+    detailCard->headerLayout()->insertWidget(1, segFrame);
+
+    m_detailStack = new QStackedWidget(detailCard);
+
+    m_slotTable = new QTableWidget(m_detailStack);
     m_slotTable->setColumnCount(7);
     m_slotTable->setHorizontalHeaderLabels(
         {QStringLiteral("指令"), QStringLiteral("已发送"), QStringLiteral("匹配"), QStringLiteral("超时"),
          QStringLiteral("总成功率"), QStringLiteral("丢包率"), QStringLiteral("平均响应")});
     m_slotTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_slotTable->setMinimumHeight(90);
-    m_slotTable->setMaximumHeight(150);
+    m_slotTable->setMinimumHeight(140);
     m_slotTable->setAlternatingRowColors(true);
     m_slotTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_slotTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_slotTable->verticalHeader()->setVisible(false);
-    root->addWidget(m_slotTable);
-    m_channelTable = new QTableWidget(this);
-    TestStatsTables::configureChannelTable(m_channelTable, 190);
-    root->addWidget(m_channelTable);
 
-    root->addWidget(new QLabel(QStringLiteral("异常明细（仅记录失败轮：超时 / 回复错误）"), this));
-    m_table = new QTableWidget(this);
+    m_channelTable = new QTableWidget(m_detailStack);
+    TestStatsTables::configureChannelTable(m_channelTable, 160);
+
+    m_table = new QTableWidget(m_detailStack);
     m_table->setColumnCount(5);
-    m_table->setMinimumHeight(100);
+    m_table->setMinimumHeight(140);
     m_table->setAlternatingRowColors(true);
     m_table->setHorizontalHeaderLabels({QStringLiteral("第几次"), QStringLiteral("时间"),
                                         QStringLiteral("指令"), QStringLiteral("类型"),
                                         QStringLiteral("实际回复")});
     m_table->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
     m_table->setColumnWidth(0, 80);
-    m_table->setColumnWidth(1, 120);
-    m_table->setColumnWidth(2, 140);
+    m_table->setColumnWidth(1, 115);
+    m_table->setColumnWidth(2, 150);
     m_table->setColumnWidth(3, 100);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->verticalHeader()->setVisible(false);
-    root->addWidget(m_table, 1);
 
+    m_detailStack->addWidget(m_slotTable);
+    m_detailStack->addWidget(m_channelTable);
+    m_detailStack->addWidget(m_table);
+    detailCard->bodyLayout()->addWidget(m_detailStack, 1);
+    root->addWidget(detailCard, 1);
+
+    switchDetailTab(0);
+
+    connect(m_slotTabBtn, &QPushButton::clicked, this, [this] { switchDetailTab(0); });
+    connect(m_channelTabBtn, &QPushButton::clicked, this, [this] { switchDetailTab(1); });
+    connect(m_errorTabBtn, &QPushButton::clicked, this, [this] { switchDetailTab(2); });
     connect(m_clearButton, &QPushButton::clicked, this, &ResultPage::clearAll);
     connect(m_exportButton, &QPushButton::clicked, this, &ResultPage::exportDetails);
     connect(m_openLogButton, &QPushButton::clicked, this, &ResultPage::openLogDir);
+}
+
+void ResultPage::switchDetailTab(int index)
+{
+    m_detailStack->setCurrentIndex(index);
+    const QList<QPushButton *> tabs = {m_slotTabBtn, m_channelTabBtn, m_errorTabBtn};
+    for (int i = 0; i < tabs.size(); ++i) {
+        const bool active = (i == index);
+        tabs[i]->setChecked(active);
+        tabs[i]->setProperty("active", active);
+        AppStyle::repolish(tabs[i]);
+    }
+    if (index == 2) {
+        flushFailures();
+    }
 }
 
 void ResultPage::onState(AutoSendEngine::State state, const QString &text)
@@ -252,6 +356,7 @@ void ResultPage::onRoundFailed(quint64 roundIndex, bool timeout, const QByteArra
     m_failures.append({roundIndex, QDateTime::currentDateTime(), commandName, timeout,
                        actual.left(4096), m_engine->roundReceivedBytes()});
     m_pendingFailures = qMin(m_pendingFailures + 1, int(m_failures.size()));
+    m_errorTabBtn->setText(QStringLiteral("异常明细 (%1)").arg(m_failures.size()));
 }
 
 QStringList ResultPage::failureCells(const FailureRecord &record, qsizetype previewLimit)
@@ -263,7 +368,8 @@ QStringList ResultPage::failureCells(const FailureRecord &record, qsizetype prev
             .arg(PacketBuilder::toHexText(actual), PacketBuilder::toAsciiText(actual));
     if (record.receivedBytes > quint64(actual.size())) {
         actualText += QStringLiteral(" [已截断：共收到%1字节，仅显示前%2字节]")
-                          .arg(record.receivedBytes).arg(actual.size());
+                          .arg(record.receivedBytes)
+                          .arg(actual.size());
     }
     return {QString::number(record.round), record.time.toString(QStringLiteral("HH:mm:ss.zzz")),
             record.command, record.timeout ? QStringLiteral("超时(丢包)") : QStringLiteral("回复错误"),
@@ -306,9 +412,32 @@ void ResultPage::showEvent(QShowEvent *event)
     refreshSummary();
 }
 
-void ResultPage::updateVerdictLabel()
+void ResultPage::updateVerdictBanner()
 {
-    TestStatsTables::applyVerdictLabel(m_verdictLabel, PlanAssessment::verdict(*m_engine));
+    const TestVerdict::Result verdict = PlanAssessment::verdict(*m_engine);
+    const bool detection = m_engine->config().detectionEnabled;
+    const QString modeName = detection ? QStringLiteral("稳定性检测") : QStringLiteral("纯发送压测");
+
+    StatusBadge::Tone tone = StatusBadge::Tone::Neutral;
+    if (verdict.kind == TestVerdict::Kind::Pass) {
+        tone = StatusBadge::Tone::Success;
+    } else if (verdict.kind == TestVerdict::Kind::Fail) {
+        tone = StatusBadge::Tone::Error;
+    } else if (verdict.kind == TestVerdict::Kind::Insufficient && m_engine->statistics().sendCount() > 0) {
+        tone = StatusBadge::Tone::Warning;
+    }
+    m_verdictBadge->setStatus(verdict.label, tone);
+    m_verdictTitle->setText(QStringLiteral("%1 · 判定：%2").arg(modeName, verdict.label));
+    m_verdictDetail->setText(verdict.detail);
+}
+
+void ResultPage::updateDetailTabs()
+{
+    m_slotTabBtn->setText(QStringLiteral("分指令统计 (%1)").arg(m_slotTable->rowCount()));
+    const int chCount = m_channelTable->rowCount();
+    m_channelTabBtn->setText(chCount > 0 ? QStringLiteral("多通道明细 (%1)").arg(chCount)
+                                         : QStringLiteral("多通道明细"));
+    m_errorTabBtn->setText(QStringLiteral("异常明细 (%1)").arg(m_failures.size()));
 }
 
 void ResultPage::sampleTrends()
@@ -331,7 +460,18 @@ void ResultPage::refreshSummary()
         return;
     }
 
-    m_summary->setText(summaryText(s, m_engine->config().detectionEnabled));
+    m_kpiSent->setValue(QString::number(s.sendCount()));
+    m_kpiRecv->setValue(QString::number(s.recvCount()));
+    m_kpiMatch->setValue(QString::number(s.matchCount()));
+    m_kpiMatch->setTone(s.matchCount() > 0 ? KpiTile::Tone::Success : KpiTile::Tone::Neutral);
+    m_kpiMismatch->setValue(QString::number(s.mismatchCount()));
+    m_kpiMismatch->setTone(s.mismatchCount() > 0 ? KpiTile::Tone::Error : KpiTile::Tone::Neutral);
+    m_kpiTimeout->setValue(QString::number(s.timeoutCount()));
+    m_kpiTimeout->setTone(s.timeoutCount() > 0 ? KpiTile::Tone::Warning : KpiTile::Tone::Neutral);
+    m_kpiSettled->setValue(
+        m_engine->config().detectionEnabled
+            ? QStringLiteral("%1 / %2").arg(s.completedCount()).arg(s.unresolvedCount())
+            : QStringLiteral("%1").arg(s.sendCount()));
 
     setResponseValue(m_minResponse, s.minRespText());
     setResponseValue(m_avgResponse, s.avgRespText());
@@ -343,13 +483,14 @@ void ResultPage::refreshSummary()
     m_successBar->setRate(s.completedCount() == 0 ? -1.0 : s.successRate() * 100.0);
 
     if (!running || !m_verdictClock.isValid() || m_verdictClock.elapsed() >= kVerdictRefreshMs) {
-        updateVerdictLabel();
+        updateVerdictBanner();
         if (running) {
             m_verdictClock.start();
         }
     }
 
     refreshSlotTable();
+    updateDetailTabs();
 }
 
 void ResultPage::refreshSlotTable()
@@ -363,6 +504,7 @@ void ResultPage::clearAll()
     m_failures.clear();
     m_pendingFailures = 0;
     m_table->setRowCount(0);
+    updateDetailTabs();
 }
 
 void ResultPage::openLogDir()
@@ -455,7 +597,8 @@ bool ResultPage::saveReport(const QString &path, QString *error) const
     out << QStringLiteral("# 判定,") << CsvUtil::escape(QStringLiteral("%1 %2").arg(v.label, v.detail))
         << '\n';
     out << QStringLiteral("# 汇总,")
-        << CsvUtil::escape(summaryText(st, cfg.detectionEnabled).replace(QLatin1Char('\n'), QStringLiteral(" | "))) << '\n';
+        << CsvUtil::escape(summaryText(st, cfg.detectionEnabled).replace(QLatin1Char('\n'), QStringLiteral(" | ")))
+        << '\n';
     out << QStringLiteral("# 首字节响应时间（仅成功轮）,") << CsvUtil::escape(st.respText()) << '\n';
     if (!slotRows.isEmpty()) {
         out << QStringLiteral("# 分指令,指令,已发送,匹配,超时,总成功率,丢包率,平均响应") << '\n';

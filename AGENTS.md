@@ -230,6 +230,25 @@ auto_timeout_ms = clamp(send_interval_ms * 2, 10, 5000)
 
 ## 9. 当前进度
 
+- **2026-12-01 V0.3.0 源码标签**
+  - GitHub 分支 `codex/serial-test-tool-v2` 收录 `01_Software/serial_test_tool-V2` 的新版界面、Qt Designer 表单、图标及打包脚本。标签 `V0.3.0` 标记此次源码提交。
+
+- **2026-11-23 串口工具 V0.3.0 发布与目录清理（路线 A 六阶段及发布打包通过）**
+  - 版本号由 `0.2.6` 升至 `0.3.0`（同步 `main.cpp`、`resources/app.rc`、`pack_release.ps1` 与 `使用说明.txt`），在 `pack_release.ps1` 运行时检查白名单补充 `Qt6Svg.dll` 与 `iconengines/qsvgicon.dll`。
+  - 清理 `01_Software/serial_test_tool-V2` 内全部过程构建目录（`build`、`build-release`、`build-v2`、`build-v2-preview`、`build-v2-latest`、`build-v2-run`）与旧 `.qtcreator/CMakeLists.txt.user`。
+  - 通过 `pack_release.ps1` 完成干净 Release 构建与三组 QtTest 全部通过（`ch9121_config_tests` 3.39s、`multichannel_tests` 27.00s、`transport_flow_tests` 7.70s），交付绿色目录 `01_Software/dist/serial_test_tool_v0.3.0_win64` 及压缩包 `01_Software/dist/serial_test_tool_v0.3.0_win64.zip`（31 个文件、22.37 MB）。核对 EXE 文件/产品版本均为 `0.3.0.0`，无 Qt PATH 下 `--portable-smoke-test` 退出码 0；ZIP SHA256 `03D03DD6B1E4A5748B27B3AEC2A3587389BA7A27415DFD5EB9F3CB0711003050`，EXE SHA256 `BE712FDEF20C3C139640C8CD76D65CE78F883CF715F7BF0F47F54296112A2716`。
+
+- **2026-11-23 串口工具 V2 图形界面重构（路线 A 六阶段软件与测试通过）**
+  - 按路线 A（静态表单/弹窗 `.ui` 化 + 模块化组件 + 统一 QSS 设计系统）完成 `01_Software/serial_test_tool-V2` 全部 6 阶段 UI 重构，未改动 `01_Software/serial_test_tool` 原版及 `core/` 统计/通讯核心：
+    - **Stage 1 设计系统与基础组件**：升级 `resources/app.qss` 与 `ui/AppStyle.h`，淘汰 `QGroupBox` 压线边框，新增 `ui/SectionCard`、`ui/KpiTile`、`ui/StatusBadge`。
+    - **Stage 2 应用外壳**：`PortConnectionBar` 改为 `ui/PortConnectionBar.ui`（48px 单行连接顶栏 + Segmented 模式切换 + `8 · N · 1 ▾` 弹出面板 + 右侧链路状态徽章）；`MainWindow` 改用左侧导航栏 + `QStackedWidget` + 底部可折叠实时总线快照条 + 精简遥测状态栏。
+    - **Stage 3 静态页面/弹窗 `.ui` 化**：`SettingsPage`、`CommandEditDialog`、`Ch9121ConfigDialog`、`MultichannelDialog` 转为 `.ui` 可视化文件，将版本与作者信息迁入设置页关于卡。
+    - **Stage 4 Bento 结果看板**：升级 `RateBar`、`TrendChart`（虚线网格、面积渐变、合格线参考虚线、末点圆标）与 `ResultPage`（Hero 判定横幅、6 格 KPI、5:7 Bento 栅格、分段明细切换）；检查 `response-cards-1280.png` 修正徽章固定尺寸裁切。
+    - **Stage 5 自动测试台**：抽取 `ui/TestConfigPanel.ui` 及驱动类，消除 `AutoSendPage` 子 Tab 嵌套与中间 5 按钮柱，参数与实时遥测同屏呈现。
+    - **Stage 6 收发监视与指令库**：`BasicSerialPage` 转为 `ui/BasicSerialPage.ui`；`CommandLibraryPage` 重构为左侧树表（搜索 + 主按钮 + 数据管理下拉）+ 右侧常驻指令详情与含 BCC 预览检查器。
+    - **UI 实机截屏微调与 SVG 图标补全**：补齐 `resources/icons/*.svg`（`monitor`/`library`/`play`/`chart`/`settings`/`drawer`/`refresh`/`grip`）及 `AppStyle::tintedIcon()` 双态着色；修复图 1 `数据管理` 下拉箭头重影并上移至标题栏释放搜索宽度、加宽顶栏 `tcpPortSpin`；将 `SectionCard` 副标题改为换行居标题下方，消除图 2 标题撞车；收拢 `计划管理` 菜单、紧凑化 `执行顺序` 操作按钮并为其列表项添加圆角卡片样式与拖拽手柄；将 `TestConfigPanel.ui` 改为 2 列上标签布局并把 `实时遥测预览` 改为 2×2 KPI 栅格以消除数值/后缀裁切；后续补充侧栏 `工作区`（`role="navSection"`）加粗、`实时快照` 与侧栏各按钮统一 `12px` 左对齐并消除导航焦框残留。
+  - 验证：独立目录 `01_Software/serial_test_tool-V2/build-v2`（Qt 6.5.3 / MinGW Release）零警告编译通过；`ctest` 3/3 全部通过（`ch9121_config_tests`、`multichannel_tests`、`transport_flow_tests`）。已部署最新独立预览 `01_Software/serial_test_tool-V2/build-v2-run/serial_test_tool.exe`（含 `Qt6Svg` 运行时）。
+
 - **2026-11-23 串口工具 V2 图形界面分支（初始基线）**
   - 按用户复制建立 `01_Software/serial_test_tool-V2`，基于当前主分支准备新图形界面开发分支 `codex/serial-test-tool-v2`。90 个受版本管理的文件与原串口工具源码快照一致。
   - Qt 6.5.3 / MinGW 在临时空目录完成 Release 构建，三组 QtTest 174 项通过。
@@ -597,3 +616,7 @@ auto_timeout_ms = clamp(send_interval_ms * 2, 10, 5000)
 | 2026-11-23 | 工作区清理与 GitHub 提交 | 移出 12 个旧目录和 13 个临时文件，归拢 Atlas 设计预览并补齐响应审计构建依赖。三工程 Release、7 组 QtTest 和本机回环审计通过。 |
 | 2026-11-23 | 本地 ISP Flasher 参考目录 | 从 Git 取消跟踪 42 个参考文件，并忽略该目录。已核对现有工程及需求文档的路径引用。 |
 | 2026-11-23 | 串口工具 V2 图形界面分支 | 提交原串口工具的 90 个源码和资源文件作为新界面开发基线。独立 Release 构建和三组 QtTest 174 项通过。 |
+| 2026-11-23 | 串口工具 V2 界面重构（路线 A） | 在 `01_Software/serial_test_tool-V2` 完成 6 阶段现代商用化界面改造：引入 `PortConnectionBar.ui`、`BasicSerialPage.ui`、`SettingsPage.ui`、`TestConfigPanel.ui` 及 3 个弹窗 `.ui`，新增 `SectionCard`/`KpiTile`/`StatusBadge` 组件并重构侧栏导航、Bento 结果看板、同屏自动测试台与主从式指令库。独立 `build-v2` 零警告构建及三组 QtTest 174 项全通过；待人工实机/界面交互验收。 |
+| 2026-11-23 | 串口工具 V2 界面图标与布局精修 | 根据用户实机截图反馈，补齐 8 个矢量 SVG 图标与侧栏双态着色；修复指令库 `数据管理` 重影并扩大搜索框、加宽网口端口框；调整 `SectionCard` 副标题上下错开排版；重做 `TestConfigPanel.ui` 为 2 列上标签结构并改用 2×2 遥测卡及卡片式队列行。QtTest 3/3 全通过，已部署独立预览 `build-v2-latest/serial_test_tool.exe`。 |
+| 2026-11-23 | 串口工具 V0.3.0 发布与清理 | 升级 `01_Software/serial_test_tool-V2` 至 V0.3.0（`main.cpp`、`app.rc`、`pack_release.ps1`、`使用说明.txt`），清除全部过程构建与预览目录，交付 `01_Software/dist/serial_test_tool_v0.3.0_win64` 与 `.zip`（31 文件）。Release 与 QtTest 3/3 全通过，EXE 版本 `0.3.0.0` 及隔离环境 `--portable-smoke-test` 通过。 |
+| 2026-12-01 | V0.3.0 源码入库 | 在 V2 开发分支提交图形界面重构，用 Git 标签 `V0.3.0` 定位对应源码。 |

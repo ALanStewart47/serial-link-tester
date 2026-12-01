@@ -11,6 +11,9 @@
 
 class CommandLibrary;
 class IByteTransport;
+class KpiTile;
+class StatusBadge;
+class TestConfigPanel;
 
 class QCheckBox;
 class QComboBox;
@@ -24,6 +27,7 @@ class QPushButton;
 class QRadioButton;
 class QShowEvent;
 class QSpinBox;
+class QStackedWidget;
 class QTableWidget;
 class QTimer;
 class QTreeWidget;
@@ -68,8 +72,9 @@ private slots:
 private:
     void buildUi();
     QWidget *buildPlaylistPanel(QWidget *parent);
-    QWidget *buildSettingsTab();
-    QWidget *buildLiveStatsTab();
+    QWidget *buildRightWorkbench(QWidget *parent);
+    QWidget *buildControlBar(QWidget *parent);
+    void switchLiveTab(int index);
     void connectSignals();
 
     void setControlsLocked(bool locked);
@@ -109,11 +114,8 @@ private:
     QStringList m_cachedRecents;
 
     QPushButton *m_generatePlan = nullptr;
-    QPushButton *m_savePlan = nullptr;
-    QPushButton *m_openPlan = nullptr;
-    QComboBox *m_countUnit = nullptr;
+    QPushButton *m_planMenuButton = nullptr;
     QLabel *m_planSummary = nullptr;
-    QTableWidget *m_channelTable = nullptr;
 
     QLineEdit *m_searchEdit = nullptr;
     QTreeWidget *m_libraryTree = nullptr;
@@ -128,10 +130,13 @@ private:
     QPushButton *m_playlistDown = nullptr;
     QPushButton *m_playlistRemove = nullptr;
     QPushButton *m_playlistClear = nullptr;
+
+    TestConfigPanel *m_configPanel = nullptr;
     QSpinBox *m_intervalSpin = nullptr;
     QRadioButton *m_stopCountRadio = nullptr;
     QRadioButton *m_stopDurationRadio = nullptr;
     QSpinBox *m_countSpin = nullptr;
+    QComboBox *m_countUnit = nullptr;
     QSpinBox *m_durationSpin = nullptr;
     QComboBox *m_durationUnit = nullptr;
     QRadioButton *m_detectRadio = nullptr;
@@ -140,28 +145,25 @@ private:
     QSpinBox *m_timeoutSpin = nullptr;
     QDoubleSpinBox *m_passMinSuccess = nullptr;
     QDoubleSpinBox *m_passMaxLoss = nullptr;
-    QLabel *m_verdictLabel = nullptr;
+
+    StatusBadge *m_verdictBadge = nullptr;
     QElapsedTimer m_verdictClock;
+    KpiTile *m_kpiSentMatch = nullptr;
+    KpiTile *m_kpiSuccess = nullptr;
+    KpiTile *m_kpiLoss = nullptr;
+    KpiTile *m_kpiAvgResp = nullptr;
+    QPushButton *m_liveSlotBtn = nullptr;
+    QPushButton *m_liveChannelBtn = nullptr;
+    QStackedWidget *m_liveStack = nullptr;
+    QTableWidget *m_slotTable = nullptr;
+    QTableWidget *m_channelTable = nullptr;
+    QLabel *m_lastReplyLabel = nullptr;
+
     QCheckBox *m_fullLogCheck = nullptr;
     QPushButton *m_startButton = nullptr;
     QPushButton *m_pauseButton = nullptr;
     QPushButton *m_stopButton = nullptr;
-
     QLabel *m_stateLabel = nullptr;
     QProgressBar *m_progress = nullptr;
     QLabel *m_etaLabel = nullptr;
-    QLabel *m_lastReplyLabel = nullptr;
-    QLabel *m_statSent = nullptr;
-    QLabel *m_statPending = nullptr;
-    QLabel *m_statRecv = nullptr;
-    QLabel *m_statMatch = nullptr;
-    QLabel *m_statMismatch = nullptr;
-    QLabel *m_statTimeout = nullptr;
-    QLabel *m_statLoss = nullptr;
-    QLabel *m_statCorrect = nullptr;
-    QLabel *m_statSuccess = nullptr;
-    QLabel *m_statRespMin = nullptr;
-    QLabel *m_statRespAvg = nullptr;
-    QLabel *m_statRespMax = nullptr;
-    QTableWidget *m_slotTable = nullptr;
 };

@@ -5,8 +5,7 @@
 #include <QVector>
 #include <QWidget>
 
-// 轻量自绘折线图：把按时间采样的一串数值画成趋势曲线（不依赖 Qt Charts 模块）。
-// 用于结果页展示“响应时间趋势”和“成功率趋势”。纯显示控件。
+// 轻量自绘折线图：带虚线网格、面积渐变填充、当前值标签与可选参考阈值线。
 class TrendChart : public QWidget
 {
     Q_OBJECT
@@ -21,22 +20,32 @@ public:
         update();
     } // >0 固定纵轴上限（如成功率 100）
 
+    void setReferenceLine(double value, const QString &label = QString(),
+                          const QColor &color = QColor("#d97706"));
+    void clearReferenceLine();
+
     void addSample(double v); // 追加一个采样点
     void clear();             // 清空（新测试开始时）
 
     QString axisMaximumText() const;
 
-    QSize sizeHint() const override { return {360, 120}; }
+    QSize sizeHint() const override { return {340, 150}; }
 
 protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
     double maximumValue() const;
+    QString formatSampleValue(double v) const;
+
     QString m_caption;
     QColor m_color;
     QString m_unit;
     double m_fixedMax = -1.0; // <=0 表示自动按数据最大值缩放
+    bool m_hasRef = false;
+    double m_refValue = 0.0;
+    QString m_refLabel;
+    QColor m_refColor = QColor("#d97706");
     QVector<double> m_values;
     static constexpr int kMaxPoints = 1200; // 超出后丢弃最旧的点
 };

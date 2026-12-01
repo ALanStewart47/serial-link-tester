@@ -14,7 +14,7 @@
 int main(int argc, char *argv[])
 {
     QApplication a(argc, argv);
-    a.setApplicationVersion(QStringLiteral("0.2.6"));
+    a.setApplicationVersion(QStringLiteral("0.3.0"));
     const bool portableSmoke = a.arguments().contains(QStringLiteral("--portable-smoke-test"));
     if (portableSmoke) {
         QStandardPaths::setTestModeEnabled(true);

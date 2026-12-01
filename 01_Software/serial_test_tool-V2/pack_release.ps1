@@ -1,6 +1,6 @@
 # Build and package without removing previous releases.
 param(
-    [string]$PackageName = ("serial_test_tool_v0.2.6_" + (Get-Date -Format "yyyyMMdd_HHmmss") + "_win64"),
+    [string]$PackageName = ("serial_test_tool_v0.3.0_" + (Get-Date -Format "yyyyMMdd_HHmmss") + "_win64"),
     [string]$BuildDirectory = "build-release"
 )
 $ErrorActionPreference = "Stop"
@@ -36,7 +36,7 @@ Copy-Item -LiteralPath $Doc -Destination $Dist
 # MinGW plugins have no d suffix; --release incorrectly skips qwindows here.
 & "$Qt\bin\windeployqt.exe" --compiler-runtime --no-translations (Join-Path $Dist "serial_test_tool.exe")
 if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
-foreach ($Required in @("Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "Qt6Network.dll", "Qt6SerialPort.dll", "platforms/qwindows.dll", "libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll")) {
+foreach ($Required in @("Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "Qt6Network.dll", "Qt6SerialPort.dll", "Qt6Svg.dll", "iconengines/qsvgicon.dll", "platforms/qwindows.dll", "libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll")) {
     if (-not (Test-Path -LiteralPath (Join-Path $Dist $Required))) { throw "Missing runtime: $Required" }
 }
 # Explicit release allowlist: the app, runtime DLLs and the two user guides only.

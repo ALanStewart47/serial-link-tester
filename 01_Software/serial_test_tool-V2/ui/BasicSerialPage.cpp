@@ -1,37 +1,38 @@
 #include "ui/BasicSerialPage.h"
+#include "ui_BasicSerialPage.h"
 
 #include "core/AppConfig.h"
-#include "core/PacketBuilder.h"
 #include "core/IByteTransport.h"
+#include "core/PacketBuilder.h"
 
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDateTime>
-#include <QGroupBox>
 #include <QHBoxLayout>
-#include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
-#include <QSettings>
+#include <QRadioButton>
 #include <QScrollBar>
+#include <QSettings>
 #include <QShowEvent>
-#include <QTimer>
 #include <QTextCursor>
-#include <QVBoxLayout>
+#include <QTimer>
 
 namespace {
 constexpr int kMaxMonitorBlocks = 1000;
 constexpr int kMaxMonitorBytes = 512;
 constexpr int kMonitorRefreshMs = 100;
-}
+} // namespace
 
 BasicSerialPage::BasicSerialPage(IByteTransport *transport, QWidget *parent)
-    : QWidget(parent), m_transport(transport)
+    : QWidget(parent), m_ui(new Ui::BasicSerialPage), m_transport(transport)
 {
     buildUi();
     loadSettings();
+
     m_monitorTimer = new QTimer(this);
     m_monitorTimer->setInterval(kMonitorRefreshMs);
     m_monitorTimer->setSingleShot(true);
@@ -46,14 +47,21 @@ BasicSerialPage::BasicSerialPage(IByteTransport *transport, QWidget *parent)
     connect(m_transport, &IByteTransport::sendFailed, this, &BasicSerialPage::updateControlState);
     connect(m_transport, &IByteTransport::sendCancelled, this, &BasicSerialPage::updateControlState);
 
-    connect(m_displayFormatCombo, &QComboBox::currentIndexChanged, this, &BasicSerialPage::saveSettings);
+    connect(m_hexDisplayRadio, &QRadioButton::toggled, this, [this] {
+        saveSettings();
+        rerenderMonitor();
+    });
     connect(m_timestampCheck, &QCheckBox::toggled, this, &BasicSerialPage::saveSettings);
-    connect(m_displayFormatCombo, &QComboBox::currentIndexChanged, this, &BasicSerialPage::rerenderMonitor);
     connect(m_timestampCheck, &QCheckBox::toggled, this, &BasicSerialPage::rerenderMonitor);
     connect(m_sendFormatCombo, &QComboBox::currentIndexChanged, this, &BasicSerialPage::saveSettings);
     connect(m_bccCheck, &QCheckBox::toggled, this, &BasicSerialPage::saveSettings);
 
     updateControlState();
+}
+
+BasicSerialPage::~BasicSerialPage()
+{
+    delete m_ui;
 }
 
 void BasicSerialPage::setTestRunning(bool running)
@@ -64,60 +72,29 @@ void BasicSerialPage::setTestRunning(bool running)
 
 void BasicSerialPage::buildUi()
 {
-    auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(10, 10, 10, 10);
-    root->setSpacing(8);
+    m_ui->setupUi(this);
 
-    auto *monitorGroup = new QGroupBox(QStringLiteral("收发监视"), this);
-    auto *monitorLayout = new QVBoxLayout(monitorGroup);
-
-    auto *monitorBar = new QHBoxLayout;
-    m_displayFormatCombo = new QComboBox(monitorGroup);
-    m_displayFormatCombo->addItem(QStringLiteral("HEX 显示"), QStringLiteral("hex"));
-    m_displayFormatCombo->addItem(QStringLiteral("ASCII 显示"), QStringLiteral("ascii"));
-    m_timestampCheck = new QCheckBox(QStringLiteral("显示时间戳"), monitorGroup);
-    m_timestampCheck->setChecked(true);
-    m_clearButton = new QPushButton(QStringLiteral("清空"), monitorGroup);
-    monitorBar->addWidget(new QLabel(QStringLiteral("显示格式"), monitorGroup));
-    monitorBar->addWidget(m_displayFormatCombo);
-    monitorBar->addWidget(m_timestampCheck);
-    monitorBar->addStretch(1);
-    monitorBar->addWidget(m_clearButton);
-    monitorLayout->addLayout(monitorBar);
-
-    m_monitor = new QPlainTextEdit(monitorGroup);
-    m_monitor->setReadOnly(true);
-    m_monitor->setPlaceholderText(
-        QStringLiteral("等待收发数据…\n请先在顶部连接设备，然后手动发送或启动自动测试。"));
+    m_hexDisplayRadio = m_ui->hexDisplayRadio;
+    m_asciiDisplayRadio = m_ui->asciiDisplayRadio;
+    m_timestampCheck = m_ui->timestampCheck;
+    m_clearButton = m_ui->clearButton;
+    m_monitor = m_ui->monitorEdit;
     m_monitor->setMaximumBlockCount(kMaxMonitorBlocks);
-    m_monitor->setStyleSheet(QStringLiteral("font-family: Consolas, monospace;"));
-    monitorLayout->addWidget(m_monitor, 1);
-    root->addWidget(monitorGroup, 1);
 
-    auto *sendGroup = new QGroupBox(QStringLiteral("手动发送"), this);
-    auto *sendLayout = new QVBoxLayout(sendGroup);
-    auto *sendOptions = new QHBoxLayout;
-    m_sendEdit = new QLineEdit(sendGroup);
-    m_sendEdit->setPlaceholderText(
-        QStringLiteral("HEX 例：CA 01 01 00 FF    ASCII 例：CST#（支持转义 \\r \\n \\t \\xNN）"));
-    m_sendFormatCombo = new QComboBox(sendGroup);
+    auto *displayGroup = new QButtonGroup(this);
+    displayGroup->addButton(m_hexDisplayRadio);
+    displayGroup->addButton(m_asciiDisplayRadio);
+
+    m_sendFormatCombo = m_ui->sendFormatCombo;
     m_sendFormatCombo->addItem(QStringLiteral("HEX 发送"), QStringLiteral("hex"));
     m_sendFormatCombo->addItem(QStringLiteral("ASCII 发送"), QStringLiteral("ascii"));
-    m_bccCheck = new QCheckBox(QStringLiteral("自动追加 BCC"), sendGroup);
-    m_sendButton = new QPushButton(QStringLiteral("发送"), sendGroup);
+    m_sendEdit = m_ui->sendEdit;
+    m_bccCheck = m_ui->bccCheck;
+    m_sendButton = m_ui->sendButton;
 
-    m_sendEdit->setMinimumHeight(32);
-    m_sendEdit->setProperty("role", "code");
-    m_sendButton->setProperty("role", "primary");
-    m_sendButton->setMinimumWidth(110);
-    m_sendButton->setText(QStringLiteral("发送 ↵"));
-    sendLayout->addWidget(m_sendEdit);
-    sendOptions->addWidget(m_sendFormatCombo);
-    sendOptions->addWidget(m_bccCheck);
-    sendOptions->addStretch();
-    sendOptions->addWidget(m_sendButton);
-    sendLayout->addLayout(sendOptions);
-    root->addWidget(sendGroup);
+    if (auto *row = qobject_cast<QHBoxLayout *>(m_ui->composerRow)) {
+        row->setStretchFactor(m_sendEdit, 1);
+    }
 
     connect(m_sendButton, &QPushButton::clicked, this, &BasicSerialPage::sendManual);
     connect(m_sendEdit, &QLineEdit::returnPressed, this, &BasicSerialPage::sendManual);
@@ -214,7 +191,7 @@ void BasicSerialPage::onSendFormatChanged()
 
 QString BasicSerialPage::formatRecord(const MonitorRecord &record) const
 {
-    const bool hexDisplay = m_displayFormatCombo->currentData().toString() == QStringLiteral("hex");
+    const bool hexDisplay = m_hexDisplayRadio->isChecked();
     const QString body = hexDisplay ? PacketBuilder::toHexText(record.data)
                                     : PacketBuilder::toAsciiText(record.data);
     QString line;
@@ -223,7 +200,9 @@ QString BasicSerialPage::formatRecord(const MonitorRecord &record) const
     }
     line += QStringLiteral("%1 %2").arg(record.dir, body);
     if (record.originalSize > record.data.size()) {
-        line += QStringLiteral(" [显示前 %1 字节，共 %2 字节]").arg(record.data.size()).arg(record.originalSize);
+        line += QStringLiteral(" [显示前 %1 字节，共 %2 字节]")
+                    .arg(record.data.size())
+                    .arg(record.originalSize);
     }
     return line;
 }
@@ -251,15 +230,15 @@ void BasicSerialPage::flushMonitor()
     if (!isVisible() || m_pendingRecords == 0) {
         return;
     }
+    auto *scroll = m_monitor->verticalScrollBar();
+    const int oldValue = scroll->value();
+    const bool follow = oldValue == scroll->maximum();
     QStringList lines;
     lines.reserve(m_pendingRecords);
     for (qsizetype i = m_records.size() - m_pendingRecords; i < m_records.size(); ++i) {
         lines.append(formatRecord(m_records.at(i)));
     }
     m_pendingRecords = 0;
-    auto *scroll = m_monitor->verticalScrollBar();
-    const int oldValue = scroll->value();
-    const bool follow = oldValue == scroll->maximum();
     m_monitor->appendPlainText(lines.join(QLatin1Char('\n')));
     scroll->setValue(follow ? scroll->maximum() : oldValue);
 }
@@ -280,7 +259,9 @@ void BasicSerialPage::rerenderMonitor()
 void BasicSerialPage::loadSettings()
 {
     QSettings s(AppConfig::Org(), AppConfig::App());
-    m_displayFormatCombo->setCurrentIndex(s.value(AppConfig::Key::DisplayFormat, 0).toInt());
+    const int dispIdx = s.value(AppConfig::Key::DisplayFormat, 0).toInt();
+    m_hexDisplayRadio->setChecked(dispIdx != 1);
+    m_asciiDisplayRadio->setChecked(dispIdx == 1);
     m_timestampCheck->setChecked(s.value(AppConfig::Key::Timestamp, true).toBool());
     m_sendFormatCombo->setCurrentIndex(s.value(AppConfig::Key::SendFormat, 0).toInt());
     m_bccCheck->setChecked(s.value(AppConfig::Key::SendBcc, false).toBool());
@@ -289,7 +270,7 @@ void BasicSerialPage::loadSettings()
 void BasicSerialPage::saveSettings()
 {
     QSettings s(AppConfig::Org(), AppConfig::App());
-    s.setValue(AppConfig::Key::DisplayFormat, m_displayFormatCombo->currentIndex());
+    s.setValue(AppConfig::Key::DisplayFormat, m_hexDisplayRadio->isChecked() ? 0 : 1);
     s.setValue(AppConfig::Key::Timestamp, m_timestampCheck->isChecked());
     s.setValue(AppConfig::Key::SendFormat, m_sendFormatCombo->currentIndex());
     s.setValue(AppConfig::Key::SendBcc, m_bccCheck->isChecked());

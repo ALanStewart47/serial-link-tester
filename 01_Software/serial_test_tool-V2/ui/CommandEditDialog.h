@@ -10,12 +10,17 @@ class QComboBox;
 class QLineEdit;
 class QPushButton;
 
+namespace Ui {
+class CommandEditDialog;
+}
+
 class CommandEditDialog : public QDialog
 {
     Q_OBJECT
 
 public:
     explicit CommandEditDialog(QWidget *parent = nullptr);
+    ~CommandEditDialog() override;
 
     void setItem(const CommandItem &item);
     CommandItem item() const;
@@ -28,6 +33,7 @@ private slots:
     void fillReplyFromLastRx();
 
 private:
+    Ui::CommandEditDialog *m_ui = nullptr;
     QLineEdit *m_id = nullptr;
     QComboBox *m_protocol = nullptr;
     QComboBox *m_group = nullptr;

@@ -1,12 +1,17 @@
 #include "ui/PortConnectionBar.h"
+#include "ui_PortConnectionBar.h"
 
 #include "core/AppConfig.h"
-#include "ui/Ch9121ConfigDialog.h"
-#include "core/LinkHub.h"
 #include "core/Ch9121ConfigProtocol.h"
+#include "core/LinkHub.h"
+#include "ui/AppStyle.h"
+#include "ui/Ch9121ConfigDialog.h"
+#include "ui/StatusBadge.h"
 
 #include <QButtonGroup>
 #include <QComboBox>
+#include <QFormLayout>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHostAddress>
 #include <QLabel>
@@ -21,41 +26,49 @@
 #include <QStackedWidget>
 #include <QVBoxLayout>
 
-PortConnectionBar::PortConnectionBar(LinkHub *link, QWidget *parent) : QWidget(parent), m_link(link)
+PortConnectionBar::PortConnectionBar(LinkHub *link, QWidget *parent)
+    : QWidget(parent), m_ui(new Ui::PortConnectionBar), m_link(link)
 {
     m_configClient = new Ch9121ConfigClient(this);
     buildUi();
     loadSettings();
+    updateSerialParamsLabel();
     refreshPorts();
     refreshInterfaces();
+
     connect(m_configClient, &Ch9121ConfigClient::deviceDiscovered, this,
             [this](const Ch9121Config::DeviceSummary &device) {
                 int index = -1;
-                for (int i = 0; i < m_devices.size(); ++i)
+                for (int i = 0; i < m_devices.size(); ++i) {
                     if (m_devices[i].mac == device.mac) {
                         index = i;
                         break;
                     }
-                if (index < 0)
+                }
+                if (index < 0) {
                     m_devices.append(device);
-                else
+                } else {
                     m_devices[index] = device;
+                }
                 onDeviceDiscovered(device.id, device.ip.toString(), Ch9121Config::formatMac(device.mac));
             });
     connect(m_configClient, &Ch9121ConfigClient::configRead, this,
             [this](const Ch9121Config::DeviceConfig &config) {
                 Ch9121Config::DeviceSummary summary{config.id, config.ip, config.mac, config.softwareVersion};
-                for (auto &device : m_devices)
-                    if (device.mac == config.mac)
+                for (auto &device : m_devices) {
+                    if (device.mac == config.mac) {
                         device = summary;
+                    }
+                }
                 onDeviceDiscovered(config.id, config.ip.toString(), Ch9121Config::formatMac(config.mac));
             });
     connect(m_configClient, &Ch9121ConfigClient::finished, this,
             [this](Ch9121ConfigClient::Result result, const QString &message) {
                 if (m_scanning) {
                     onScanFinished();
-                    if (result == Ch9121ConfigClient::Result::Error)
+                    if (result == Ch9121ConfigClient::Result::Error) {
                         QMessageBox::warning(this, QStringLiteral("扫描失败"), message);
+                    }
                 }
                 updateControlState();
             });
@@ -65,9 +78,18 @@ PortConnectionBar::PortConnectionBar(LinkHub *link, QWidget *parent) : QWidget(p
 
     connect(m_portCombo, &QComboBox::currentIndexChanged, this, &PortConnectionBar::saveSettings);
     connect(m_baudCombo, &QComboBox::currentTextChanged, this, &PortConnectionBar::saveSettings);
-    connect(m_dataBitsCombo, &QComboBox::currentIndexChanged, this, &PortConnectionBar::saveSettings);
-    connect(m_parityCombo, &QComboBox::currentIndexChanged, this, &PortConnectionBar::saveSettings);
-    connect(m_stopBitsCombo, &QComboBox::currentIndexChanged, this, &PortConnectionBar::saveSettings);
+    connect(m_dataBitsCombo, &QComboBox::currentIndexChanged, this, [this] {
+        updateSerialParamsLabel();
+        saveSettings();
+    });
+    connect(m_parityCombo, &QComboBox::currentIndexChanged, this, [this] {
+        updateSerialParamsLabel();
+        saveSettings();
+    });
+    connect(m_stopBitsCombo, &QComboBox::currentIndexChanged, this, [this] {
+        updateSerialParamsLabel();
+        saveSettings();
+    });
     connect(m_ifaceCombo, &QComboBox::currentIndexChanged, this, [this] {
         clearDevices();
         saveSettings();
@@ -79,6 +101,11 @@ PortConnectionBar::PortConnectionBar(LinkHub *link, QWidget *parent) : QWidget(p
     updateControlState();
 }
 
+PortConnectionBar::~PortConnectionBar()
+{
+    delete m_ui;
+}
+
 void PortConnectionBar::setTestRunning(bool running)
 {
     m_testRunning = running;
@@ -87,129 +114,59 @@ void PortConnectionBar::setTestRunning(bool running)
 
 void PortConnectionBar::buildUi()
 {
+    m_ui->setupUi(this);
     setObjectName(QStringLiteral("connectionBar"));
     setAttribute(Qt::WA_StyledBackground, true);
-    auto *root = new QVBoxLayout(this);
-    auto *modeRow = new QHBoxLayout;
-    auto *caption = new QLabel(QStringLiteral("设备连接"), this);
-    caption->setStyleSheet(QStringLiteral("font-weight:600;"));
-    modeRow->addWidget(caption);
-    modeRow->addSpacing(16);
-    root->setContentsMargins(14, 10, 14, 12);
-    root->setSpacing(8);
 
-    m_serialRadio = new QRadioButton(QStringLiteral("串口"), this);
-    m_networkRadio = new QRadioButton(QStringLiteral("网口"), this);
-    m_networkRadio->setToolTip(
-        QStringLiteral("CH9121 UDP 扫描后 TCP "
-                       "透传，字节与串口等价。扫描选中设备后，可在断开连接时配置网络地址和端口1串口参数。"));
+    m_serialRadio = m_ui->serialRadio;
+    m_networkRadio = m_ui->networkRadio;
+    m_stack = m_ui->stack;
+
+    m_portCombo = m_ui->portCombo;
+    m_refreshButton = m_ui->refreshButton;
+    m_refreshButton->setIcon(AppStyle::tintedIcon(QStringLiteral(":/icons/refresh.svg"), QColor("#475569"), 14));
+    m_refreshButton->setIconSize(QSize(14, 14));
+    m_baudCombo = m_ui->baudCombo;
+    m_serialParamsButton = m_ui->serialParamsButton;
+    m_openButton = m_ui->openButton;
+
+    m_ifaceCombo = m_ui->ifaceCombo;
+    m_scanButton = m_ui->scanButton;
+    m_deviceCombo = m_ui->deviceCombo;
+    m_ipEdit = m_ui->ipEdit;
+    m_tcpPortSpin = m_ui->tcpPortSpin;
+    m_configButton = m_ui->configButton;
+    m_tcpButton = m_ui->tcpButton;
+    m_configButton->setObjectName(QStringLiteral("configureDevice"));
+
     auto *modeGroup = new QButtonGroup(this);
     modeGroup->setExclusive(true);
     modeGroup->addButton(m_serialRadio, 0);
     modeGroup->addButton(m_networkRadio, 1);
-    m_serialRadio->setChecked(true);
     connect(modeGroup, &QButtonGroup::idClicked, this, &PortConnectionBar::onModeChanged);
 
-    m_stack = new QStackedWidget(this);
-
-    auto *serialRow = new QWidget(m_stack);
-    auto *serialLayout = new QHBoxLayout(serialRow);
-    serialLayout->setContentsMargins(0, 0, 0, 0);
-    serialLayout->setSpacing(8);
-
-    m_portCombo = new QComboBox(serialRow);
-    m_portCombo->setMinimumWidth(180);
-    m_portCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    m_refreshButton = new QPushButton(QStringLiteral("刷新"), serialRow);
-
-    m_baudCombo = new QComboBox(serialRow);
     const QList<int> baudRates = {4800,  9600,   14400,  19200,  28800, 38400,
                                   57600, 115200, 230400, 460800, 921600};
     for (int baud : baudRates) {
         m_baudCombo->addItem(QString::number(baud), baud);
     }
-    m_baudCombo->setEditable(true);
     m_baudCombo->setCurrentIndex(m_baudCombo->findData(115200));
 
-    m_dataBitsCombo = new QComboBox(serialRow);
-    m_dataBitsCombo->addItem(QStringLiteral("8"), QSerialPort::Data8);
-    m_dataBitsCombo->addItem(QStringLiteral("7"), QSerialPort::Data7);
-    m_dataBitsCombo->addItem(QStringLiteral("6"), QSerialPort::Data6);
-    m_dataBitsCombo->addItem(QStringLiteral("5"), QSerialPort::Data5);
-
-    m_parityCombo = new QComboBox(serialRow);
-    m_parityCombo->addItem(QStringLiteral("无"), QSerialPort::NoParity);
-    m_parityCombo->addItem(QStringLiteral("偶"), QSerialPort::EvenParity);
-    m_parityCombo->addItem(QStringLiteral("奇"), QSerialPort::OddParity);
-
-    m_stopBitsCombo = new QComboBox(serialRow);
-    m_stopBitsCombo->addItem(QStringLiteral("1"), QSerialPort::OneStop);
-    m_stopBitsCombo->addItem(QStringLiteral("2"), QSerialPort::TwoStop);
-
-    m_openButton = new QPushButton(QStringLiteral("打开串口"), serialRow);
-
-    serialLayout->addWidget(new QLabel(QStringLiteral("串口"), serialRow));
-    serialLayout->addWidget(m_portCombo, 1);
-    serialLayout->addWidget(m_refreshButton);
-    serialLayout->addWidget(new QLabel(QStringLiteral("波特率"), serialRow));
-    serialLayout->addWidget(m_baudCombo);
-    serialLayout->addWidget(new QLabel(QStringLiteral("数据位"), serialRow));
-    serialLayout->addWidget(m_dataBitsCombo);
-    serialLayout->addWidget(new QLabel(QStringLiteral("校验"), serialRow));
-    serialLayout->addWidget(m_parityCombo);
-    serialLayout->addWidget(new QLabel(QStringLiteral("停止位"), serialRow));
-    serialLayout->addWidget(m_stopBitsCombo);
-    serialLayout->addWidget(m_openButton);
-
-    auto *netRow = new QWidget(m_stack);
-    auto *netLayout = new QHBoxLayout(netRow);
-    netLayout->setContentsMargins(0, 0, 0, 0);
-    netLayout->setSpacing(8);
-
-    m_ifaceCombo = new QComboBox(netRow);
-    m_ifaceCombo->setMinimumWidth(170);
-    m_ifaceCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    m_scanButton = new QPushButton(QStringLiteral("扫描"), netRow);
-    m_deviceCombo = new QComboBox(netRow);
-    m_deviceCombo->setMinimumWidth(180);
-    m_deviceCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_deviceCombo->addItem(QStringLiteral("（扫描或手填 IP）"));
-    m_ipEdit = new QLineEdit(netRow);
-    m_ipEdit->setPlaceholderText(QStringLiteral("设备 IP"));
-    m_ipEdit->setMinimumWidth(130);
-    m_ipEdit->setMaximumWidth(160);
-    m_tcpPortSpin = new QSpinBox(netRow);
-    m_tcpPortSpin->setRange(1, 65535);
     m_tcpPortSpin->setValue(Ch9121Config::DefaultTcpPort);
-    m_tcpButton = new QPushButton(QStringLiteral("连接设备"), netRow);
-    m_configButton = new QPushButton(QStringLiteral("配置设备"), netRow);
-    m_configButton->setObjectName(QStringLiteral("configureDevice"));
-    m_configButton->setToolTip(QStringLiteral("先扫描并选中设备，再断开透传连接；测试运行中不能配置。"));
 
-    netLayout->addWidget(new QLabel(QStringLiteral("网卡"), netRow));
-    netLayout->addWidget(m_ifaceCombo, 1);
-    netLayout->addWidget(m_scanButton);
-    netLayout->addWidget(new QLabel(QStringLiteral("设备"), netRow));
-    netLayout->addWidget(m_deviceCombo, 1);
-    netLayout->addWidget(new QLabel(QStringLiteral("IP"), netRow));
-    netLayout->addWidget(m_ipEdit);
-    netLayout->addWidget(new QLabel(QStringLiteral("端口"), netRow));
-    netLayout->addWidget(m_tcpPortSpin);
-    netLayout->addWidget(m_tcpButton);
-    netLayout->addWidget(m_configButton);
+    if (auto *serialLayout = qobject_cast<QHBoxLayout *>(m_ui->serialPage->layout())) {
+        serialLayout->setStretchFactor(m_portCombo, 2);
+    }
+    if (auto *netLayout = qobject_cast<QHBoxLayout *>(m_ui->networkPage->layout())) {
+        netLayout->setStretchFactor(m_ifaceCombo, 1);
+        netLayout->setStretchFactor(m_deviceCombo, 1);
+    }
 
-    m_stack->addWidget(serialRow);
-    m_stack->addWidget(netRow);
+    buildSerialParamsPopover();
 
-    modeRow->addWidget(m_serialRadio);
-    modeRow->addWidget(m_networkRadio);
-    modeRow->addStretch();
-    root->addLayout(modeRow);
-    m_openButton->setProperty("role", "primary");
-    m_tcpButton->setProperty("role", "primary");
-    m_baudCombo->setMinimumWidth(115);
-    m_tcpPortSpin->setMinimumWidth(90);
-    root->addWidget(m_stack, 1);
+    m_connBadge = new StatusBadge(QStringLiteral("未连接"), StatusBadge::Tone::Neutral, m_ui->badgeHost);
+    m_ui->badgeHostLayout->addWidget(m_connBadge);
 
     connect(m_refreshButton, &QPushButton::clicked, this, &PortConnectionBar::refreshPorts);
     connect(m_openButton, &QPushButton::clicked, this, &PortConnectionBar::togglePort);
@@ -217,6 +174,83 @@ void PortConnectionBar::buildUi()
     connect(m_tcpButton, &QPushButton::clicked, this, &PortConnectionBar::toggleTcp);
     connect(m_configButton, &QPushButton::clicked, this, &PortConnectionBar::configureDevice);
     connect(m_deviceCombo, &QComboBox::currentIndexChanged, this, &PortConnectionBar::onDeviceChosen);
+}
+
+void PortConnectionBar::buildSerialParamsPopover()
+{
+    m_serialParamsPopup = new QFrame(this, Qt::Popup);
+    m_serialParamsPopup->setProperty("role", QStringLiteral("card"));
+    auto *layout = new QVBoxLayout(m_serialParamsPopup);
+    layout->setContentsMargins(12, 10, 12, 12);
+    layout->setSpacing(8);
+
+    auto *title = new QLabel(QStringLiteral("高级串口参数"), m_serialParamsPopup);
+    title->setProperty("role", QStringLiteral("cardTitle"));
+    layout->addWidget(title);
+
+    auto *form = new QFormLayout;
+    form->setHorizontalSpacing(12);
+    form->setVerticalSpacing(8);
+
+    m_dataBitsCombo = new QComboBox(m_serialParamsPopup);
+    m_dataBitsCombo->addItem(QStringLiteral("8"), QSerialPort::Data8);
+    m_dataBitsCombo->addItem(QStringLiteral("7"), QSerialPort::Data7);
+    m_dataBitsCombo->addItem(QStringLiteral("6"), QSerialPort::Data6);
+    m_dataBitsCombo->addItem(QStringLiteral("5"), QSerialPort::Data5);
+
+    m_parityCombo = new QComboBox(m_serialParamsPopup);
+    m_parityCombo->addItem(QStringLiteral("无"), QSerialPort::NoParity);
+    m_parityCombo->addItem(QStringLiteral("偶"), QSerialPort::EvenParity);
+    m_parityCombo->addItem(QStringLiteral("奇"), QSerialPort::OddParity);
+
+    m_stopBitsCombo = new QComboBox(m_serialParamsPopup);
+    m_stopBitsCombo->addItem(QStringLiteral("1"), QSerialPort::OneStop);
+    m_stopBitsCombo->addItem(QStringLiteral("2"), QSerialPort::TwoStop);
+
+    form->addRow(QStringLiteral("数据位"), m_dataBitsCombo);
+    form->addRow(QStringLiteral("校验位"), m_parityCombo);
+    form->addRow(QStringLiteral("停止位"), m_stopBitsCombo);
+    layout->addLayout(form);
+
+    connect(m_serialParamsButton, &QPushButton::clicked, this, [this] {
+        if (m_serialParamsPopup->isVisible()) {
+            m_serialParamsPopup->hide();
+            return;
+        }
+        m_serialParamsPopup->adjustSize();
+        const QPoint pos = m_serialParamsButton->mapToGlobal(QPoint(0, m_serialParamsButton->height() + 4));
+        m_serialParamsPopup->move(pos);
+        m_serialParamsPopup->show();
+    });
+}
+
+void PortConnectionBar::updateSerialParamsLabel()
+{
+    QString parityShort = QStringLiteral("N");
+    const auto parity = static_cast<QSerialPort::Parity>(m_parityCombo->currentData().toInt());
+    if (parity == QSerialPort::EvenParity) {
+        parityShort = QStringLiteral("E");
+    } else if (parity == QSerialPort::OddParity) {
+        parityShort = QStringLiteral("O");
+    }
+    m_serialParamsButton->setText(QStringLiteral("%1 · %2 · %3 ▾")
+                                      .arg(m_dataBitsCombo->currentText(), parityShort,
+                                           m_stopBitsCombo->currentText()));
+}
+
+void PortConnectionBar::updateConnectionBadge()
+{
+    if (m_link->isOpen()) {
+        const QString full = QStringLiteral("%1 · %2").arg(m_link->portName(), m_link->paramsText());
+        m_connBadge->setStatus(full, StatusBadge::Tone::Success);
+        m_connBadge->setToolTip(QStringLiteral("链路已连接：%1").arg(full));
+    } else if (m_link->isConnecting()) {
+        m_connBadge->setStatus(QStringLiteral("连接中…"), StatusBadge::Tone::Warning);
+        m_connBadge->setToolTip(QStringLiteral("正在建立网络透传连接…"));
+    } else {
+        m_connBadge->setStatus(QStringLiteral("未连接"), StatusBadge::Tone::Neutral);
+        m_connBadge->setToolTip(QStringLiteral("尚未打开串口或网口连接"));
+    }
 }
 
 bool PortConnectionBar::networkMode() const
@@ -278,7 +312,6 @@ void PortConnectionBar::refreshInterfaces()
     if (index < 0) {
         index = m_ifaceCombo->findData(stored);
     }
-    // Migrate the previous interface-only settings key to interface + IPv4.
     if (index < 0 && !stored.contains(QLatin1Char('|'))) {
         for (int i = 0; i < ifaces.size(); ++i) {
             if (ifaces[i].name.section(QLatin1Char('|'), 0, 0) == stored) {
@@ -291,8 +324,9 @@ void PortConnectionBar::refreshInterfaces()
         m_ifaceCombo->setCurrentIndex(index);
     }
     m_ifaceCombo->blockSignals(false);
-    if (m_ifaceCombo->currentData().toString() != remembered)
+    if (m_ifaceCombo->currentData().toString() != remembered) {
         clearDevices();
+    }
 }
 
 void PortConnectionBar::clearDevices()
@@ -306,8 +340,9 @@ bool PortConnectionBar::selectConfigInterface()
 {
     const QString key = m_ifaceCombo->currentData().toString();
     for (const auto &iface : Ch9121ConfigClient::availableInterfaces()) {
-        if (iface.name == key)
+        if (iface.name == key) {
             return m_configClient->setInterface(iface);
+        }
     }
     QMessageBox::warning(this, QStringLiteral("网卡不可用"),
                          QStringLiteral("所选网卡已不可用，请重新切换到网口模式刷新网卡。"));
@@ -316,10 +351,12 @@ bool PortConnectionBar::selectConfigInterface()
 
 void PortConnectionBar::startScan()
 {
-    if (m_testRunning || m_configuring || m_configClient->busy() || m_link->isConnecting())
+    if (m_testRunning || m_configuring || m_configClient->busy() || m_link->isConnecting()) {
         return;
-    if (!selectConfigInterface())
+    }
+    if (!selectConfigInterface()) {
         return;
+    }
     clearDevices();
     m_scanning = true;
     updateControlState();
@@ -328,14 +365,17 @@ void PortConnectionBar::startScan()
 
 void PortConnectionBar::configureDevice()
 {
-    if (m_testRunning || m_scanning || m_configuring || m_link->isOpen() || m_link->isConnecting())
+    if (m_testRunning || m_scanning || m_configuring || m_link->isOpen() || m_link->isConnecting()) {
         return;
+    }
     const auto mac = m_deviceCombo->currentData(Qt::UserRole + 1).toByteArray();
     for (const auto &device : m_devices) {
-        if (device.mac != mac)
+        if (device.mac != mac) {
             continue;
-        if (!selectConfigInterface())
+        }
+        if (!selectConfigInterface()) {
             return;
+        }
         const auto selected = device;
         m_configuring = true;
         updateControlState();
@@ -367,8 +407,9 @@ void PortConnectionBar::onDeviceDiscovered(const QString &id, const QString &ip,
         m_deviceCombo->setItemText(index, label);
         m_deviceCombo->setItemData(index, ip);
     }
-    if (index == m_deviceCombo->currentIndex())
+    if (index == m_deviceCombo->currentIndex()) {
         m_ipEdit->setText(ip);
+    }
     updateControlState();
 }
 
@@ -501,10 +542,16 @@ void PortConnectionBar::updateControlState()
     m_portCombo->setEnabled(canEdit);
     m_refreshButton->setEnabled(canEdit);
     m_baudCombo->setEnabled(canEdit);
+    m_serialParamsButton->setEnabled(canEdit);
+    if (!canEdit && m_serialParamsPopup->isVisible()) {
+        m_serialParamsPopup->hide();
+    }
     m_dataBitsCombo->setEnabled(canEdit);
     m_parityCombo->setEnabled(canEdit);
     m_stopBitsCombo->setEnabled(canEdit);
     m_openButton->setEnabled(!m_testRunning && !connecting && !netOpen && !m_scanning && !m_configuring);
+    m_openButton->setProperty("role", serialOpen ? QStringLiteral("danger") : QStringLiteral("primary"));
+    AppStyle::repolish(m_openButton);
 
     m_ifaceCombo->setEnabled(canEdit);
     m_scanButton->setEnabled(!m_testRunning && !m_scanning && !connecting && !m_configuring);
@@ -512,6 +559,9 @@ void PortConnectionBar::updateControlState()
     m_ipEdit->setEnabled(canEdit);
     m_tcpPortSpin->setEnabled(canEdit);
     m_tcpButton->setEnabled(!m_testRunning && !m_scanning && !m_configuring);
+    m_tcpButton->setProperty("role", (netOpen || connecting) ? QStringLiteral("danger")
+                                                             : QStringLiteral("primary"));
+    AppStyle::repolish(m_tcpButton);
     m_configButton->setEnabled(
         networkMode() && canEdit
         && Ch9121Config::isValidMac(m_deviceCombo->currentData(Qt::UserRole + 1).toByteArray()));
@@ -523,4 +573,6 @@ void PortConnectionBar::updateControlState()
     } else {
         m_tcpButton->setText(QStringLiteral("连接设备"));
     }
+
+    updateConnectionBadge();
 }

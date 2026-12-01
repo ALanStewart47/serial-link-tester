@@ -7,12 +7,15 @@
 #include <QList>
 #include <QWidget>
 
+class KpiTile;
 class QLabel;
+class QPushButton;
 class QShowEvent;
+class QStackedWidget;
 class QTableWidget;
 class QTimer;
-class QPushButton;
 class RateBar;
+class StatusBadge;
 class TrendChart;
 
 class ResultPage : public QWidget
@@ -39,7 +42,9 @@ private slots:
 
 private:
     void buildUi();
-    void updateVerdictLabel();
+    void updateVerdictBanner();
+    void updateDetailTabs();
+    void switchDetailTab(int index);
     void refreshSlotTable();
     void flushFailures();
 
@@ -61,19 +66,34 @@ private:
     QTimer *m_refreshTimer = nullptr;
     QElapsedTimer m_verdictClock;
 
-    QLabel *m_summary = nullptr;
+    StatusBadge *m_verdictBadge = nullptr;
+    QLabel *m_verdictTitle = nullptr;
+    QLabel *m_verdictDetail = nullptr;
+
+    KpiTile *m_kpiSent = nullptr;
+    KpiTile *m_kpiRecv = nullptr;
+    KpiTile *m_kpiMatch = nullptr;
+    KpiTile *m_kpiMismatch = nullptr;
+    KpiTile *m_kpiTimeout = nullptr;
+    KpiTile *m_kpiSettled = nullptr;
+
     QLabel *m_minResponse = nullptr;
     QLabel *m_avgResponse = nullptr;
     QLabel *m_maxResponse = nullptr;
-    QLabel *m_verdictLabel = nullptr;
     RateBar *m_lossBar = nullptr;
     RateBar *m_correctBar = nullptr;
     RateBar *m_successBar = nullptr;
     TrendChart *m_respTrend = nullptr;
     TrendChart *m_successTrend = nullptr;
+
+    QPushButton *m_slotTabBtn = nullptr;
+    QPushButton *m_channelTabBtn = nullptr;
+    QPushButton *m_errorTabBtn = nullptr;
+    QStackedWidget *m_detailStack = nullptr;
     QTableWidget *m_slotTable = nullptr;
     QTableWidget *m_channelTable = nullptr;
     QTableWidget *m_table = nullptr;
+
     QPushButton *m_clearButton = nullptr;
     QPushButton *m_exportButton = nullptr;
     QPushButton *m_openLogButton = nullptr;

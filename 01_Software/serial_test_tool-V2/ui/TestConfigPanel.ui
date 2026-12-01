@@ -1,0 +1,349 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>TestConfigPanel</class>
+ <widget class="QWidget" name="TestConfigPanel">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>450</width>
+    <height>300</height>
+   </rect>
+  </property>
+  <layout class="QVBoxLayout" name="rootLayout">
+   <property name="spacing">
+    <number>10</number>
+   </property>
+   <property name="leftMargin">
+    <number>0</number>
+   </property>
+   <property name="topMargin">
+    <number>0</number>
+   </property>
+   <property name="rightMargin">
+    <number>0</number>
+   </property>
+   <property name="bottomMargin">
+    <number>0</number>
+   </property>
+   <item>
+    <layout class="QHBoxLayout" name="modeHeaderRow">
+     <item>
+      <widget class="QLabel" name="modeLabel">
+       <property name="text">
+        <string>测试策略</string>
+       </property>
+       <property name="role" stdset="0">
+        <string>muted</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="modeHeaderSpacer">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>20</width>
+         <height>20</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QFrame" name="modeSegmented">
+       <property name="frameShape">
+        <enum>QFrame::NoFrame</enum>
+       </property>
+       <property name="role" stdset="0">
+        <string>segmented</string>
+       </property>
+       <layout class="QHBoxLayout" name="modeSegLayout">
+        <property name="spacing">
+         <number>2</number>
+        </property>
+        <property name="leftMargin">
+         <number>2</number>
+        </property>
+        <property name="topMargin">
+         <number>2</number>
+        </property>
+        <property name="rightMargin">
+         <number>2</number>
+        </property>
+        <property name="bottomMargin">
+         <number>2</number>
+        </property>
+        <item>
+         <widget class="QRadioButton" name="detectRadio">
+          <property name="toolTip">
+           <string>一发一收：发一条→等回复或超时→再发下一条，统计丢包率/正确率。
+实际间隔 = 设备回复耗时 + 设定间隔。</string>
+          </property>
+          <property name="text">
+           <string>稳定性检测</string>
+          </property>
+          <property name="checked">
+           <bool>true</bool>
+          </property>
+          <property name="role" stdset="0">
+           <string>segOption</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QRadioButton" name="stressRadio">
+          <property name="toolTip">
+           <string>按间隔连发、不等回复，只统计发送次数。用于压测最高发送速率。</string>
+          </property>
+          <property name="text">
+           <string>纯发送压测</string>
+          </property>
+          <property name="role" stdset="0">
+           <string>segOption</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <layout class="QGridLayout" name="paramGrid">
+     <property name="horizontalSpacing">
+      <number>12</number>
+     </property>
+     <property name="verticalSpacing">
+      <number>6</number>
+     </property>
+     <item row="0" column="0">
+      <widget class="QLabel" name="intervalLabel">
+       <property name="text">
+        <string>发送间隔</string>
+       </property>
+       <property name="role" stdset="0">
+        <string>muted</string>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="1">
+      <widget class="QLabel" name="timeoutLabel">
+       <property name="text">
+        <string>超时策略</string>
+       </property>
+       <property name="role" stdset="0">
+        <string>muted</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="0">
+      <widget class="QSpinBox" name="intervalSpin">
+       <property name="minimum">
+        <number>1</number>
+       </property>
+       <property name="maximum">
+        <number>5000</number>
+       </property>
+       <property name="value">
+        <number>100</number>
+       </property>
+       <property name="suffix">
+        <string> ms</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="1">
+      <layout class="QHBoxLayout" name="timeoutRow">
+       <property name="spacing">
+        <number>6</number>
+       </property>
+       <item>
+        <widget class="QComboBox" name="timeoutModeCombo"/>
+       </item>
+       <item>
+        <widget class="QSpinBox" name="timeoutSpin">
+         <property name="minimumSize">
+          <size>
+           <width>88</width>
+           <height>0</height>
+          </size>
+         </property>
+         <property name="minimum">
+          <number>10</number>
+         </property>
+         <property name="maximum">
+          <number>5000</number>
+         </property>
+         <property name="value">
+          <number>200</number>
+         </property>
+         <property name="suffix">
+          <string> ms</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </item>
+     <item row="2" column="0">
+      <layout class="QHBoxLayout" name="stopRadioRow">
+       <property name="spacing">
+        <number>10</number>
+       </property>
+       <item>
+        <widget class="QRadioButton" name="stopCountRadio">
+         <property name="text">
+          <string>按次数</string>
+         </property>
+         <property name="checked">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QRadioButton" name="stopDurationRadio">
+         <property name="text">
+          <string>按时长</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </item>
+     <item row="2" column="1">
+      <widget class="QLabel" name="passHeaderLabel">
+       <property name="text">
+        <string>合格门槛（成功率 ≥ / 丢包率 ≤）</string>
+       </property>
+       <property name="role" stdset="0">
+        <string>muted</string>
+       </property>
+      </widget>
+     </item>
+     <item row="3" column="0">
+      <layout class="QHBoxLayout" name="countRow">
+       <property name="spacing">
+        <number>6</number>
+       </property>
+       <item>
+        <widget class="QSpinBox" name="countSpin">
+         <property name="toolTip">
+          <string>总发送条数。清单有 3 条、次数 300，则大约每条发 100 次。</string>
+         </property>
+         <property name="minimum">
+          <number>1</number>
+         </property>
+         <property name="maximum">
+          <number>10000000</number>
+         </property>
+         <property name="value">
+          <number>100</number>
+         </property>
+         <property name="showGroupSeparator" stdset="0">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QComboBox" name="countUnit"/>
+       </item>
+      </layout>
+     </item>
+     <item row="3" column="1">
+      <layout class="QHBoxLayout" name="passRow">
+       <property name="spacing">
+        <number>6</number>
+       </property>
+       <item>
+        <widget class="QDoubleSpinBox" name="passMinSuccess">
+         <property name="decimals">
+          <number>2</number>
+         </property>
+         <property name="maximum">
+          <double>100.000000000000000</double>
+         </property>
+         <property name="value">
+          <double>99.000000000000000</double>
+         </property>
+         <property name="suffix">
+          <string> %</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QDoubleSpinBox" name="passMaxLoss">
+         <property name="decimals">
+          <number>2</number>
+         </property>
+         <property name="maximum">
+          <double>100.000000000000000</double>
+         </property>
+         <property name="value">
+          <double>1.000000000000000</double>
+         </property>
+         <property name="suffix">
+          <string> %</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </item>
+     <item row="4" column="0" colspan="2">
+      <layout class="QHBoxLayout" name="durationRow">
+       <property name="spacing">
+        <number>6</number>
+       </property>
+       <item>
+        <widget class="QLabel" name="durationHintLabel">
+         <property name="text">
+          <string>测试时长</string>
+         </property>
+         <property name="role" stdset="0">
+          <string>muted</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QSpinBox" name="durationSpin">
+         <property name="minimumSize">
+          <size>
+           <width>96</width>
+           <height>0</height>
+          </size>
+         </property>
+         <property name="minimum">
+          <number>1</number>
+         </property>
+         <property name="maximum">
+          <number>172800</number>
+         </property>
+         <property name="value">
+          <number>10</number>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QComboBox" name="durationUnit"/>
+       </item>
+       <item>
+        <spacer name="durationSpacer">
+         <property name="orientation">
+          <enum>Qt::Horizontal</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>40</width>
+           <height>20</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
+      </layout>
+     </item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

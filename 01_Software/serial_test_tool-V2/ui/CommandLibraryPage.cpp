@@ -3,20 +3,26 @@
 #include "core/CommandHistory.h"
 #include "core/CommandItem.h"
 #include "core/CommandLibrary.h"
-#include "core/PacketBuilder.h"
 #include "core/IByteTransport.h"
+#include "core/PacketBuilder.h"
 #include "ui/CommandEditDialog.h"
 #include "ui/CommandTreeBuilder.h"
+#include "ui/SectionCard.h"
+#include "ui/StatusBadge.h"
 
+#include <QAbstractItemView>
 #include <QBrush>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSplitter>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -53,66 +59,143 @@ CommandLibraryPage::CommandLibraryPage(CommandLibrary *library, IByteTransport *
 void CommandLibraryPage::buildUi()
 {
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(10, 10, 10, 10);
-    root->setSpacing(8);
+    root->setContentsMargins(14, 12, 14, 12);
+    root->setSpacing(10);
 
-    // 顶部：搜索 + 操作按钮
-    auto *bar = new QHBoxLayout;
-    bar->addWidget(new QLabel(QStringLiteral("搜索"), this));
-    m_searchEdit = new QLineEdit(this);
-    m_searchEdit->setPlaceholderText(QStringLiteral("按名称 / 编号 / 发送内容 / 备注过滤"));
+    auto *split = new QSplitter(Qt::Horizontal, this);
+    split->setChildrenCollapsible(false);
+    split->setHandleWidth(6);
+
+    // 左侧：指令树表
+    auto *listCard = new SectionCard(QStringLiteral("协议指令库"), QString(), split);
+
+    auto *multiBtn = new QPushButton(QStringLiteral("多通道计划…"), listCard);
+    multiBtn->setObjectName(QStringLiteral("libraryMultichannel"));
+    multiBtn->setProperty("role", QStringLiteral("softPrimary"));
+    multiBtn->setToolTip(QStringLiteral("选择功能、通道范围和参数，生成独立测试计划，不扩充原始指令库存"));
+
+    auto *dataBtn = new QPushButton(QStringLiteral("数据管理"), listCard);
+    dataBtn->setProperty("hasMenu", true);
+    auto *dataMenu = new QMenu(dataBtn);
+    QAction *importAct = dataMenu->addAction(QStringLiteral("导入指令库（JSON / CSV）…"));
+    QAction *exportAct = dataMenu->addAction(QStringLiteral("导出全部指令…"));
+    dataMenu->addSeparator();
+    QAction *restoreAct = dataMenu->addAction(QStringLiteral("恢复出厂默认库…"));
+    dataBtn->setMenu(dataMenu);
+    listCard->addHeaderWidget(multiBtn);
+    listCard->addHeaderWidget(dataBtn);
+
+    m_searchEdit = new QLineEdit(listCard);
+    m_searchEdit->setPlaceholderText(QStringLiteral("搜索名称 / 编号 / 发送内容 / 备注"));
     m_searchEdit->setClearButtonEnabled(true);
-    bar->addWidget(m_searchEdit, 1);
-    root->addLayout(bar);
-    auto *multi = new QPushButton(QStringLiteral("多通道计划…（亮度 / 脉宽 / 开关 / 延时）"), this);
-    multi->setObjectName("libraryMultichannel");
-    multi->setToolTip(QStringLiteral("选择功能、通道范围和参数，生成独立测试计划，不扩充原始指令库存"));
-    root->addWidget(multi);
-    connect(multi, &QPushButton::clicked, this, &CommandLibraryPage::multichannelRequested);
-    bar = new QHBoxLayout;
+    m_searchEdit->setMinimumWidth(220);
 
-    m_sendButton = new QPushButton(QStringLiteral("单发"), this);
-    m_sendButton->setToolTip(QStringLiteral("把选中指令立即发送一次（需先用顶部连接条打开串口或网口）"));
-    m_fillExpectedButton = new QPushButton(QStringLiteral("填入最近接收"), this);
-    m_fillExpectedButton->setToolTip(
-        QStringLiteral("把最近一包接收写入选中指令的正确回复（内置指令请先复制）"));
-    m_addButton = new QPushButton(QStringLiteral("新增"), this);
-    m_copyButton = new QPushButton(QStringLiteral("复制"), this);
-    m_editButton = new QPushButton(QStringLiteral("修改"), this);
-    m_deleteButton = new QPushButton(QStringLiteral("删除"), this);
-    m_importButton = new QPushButton(QStringLiteral("导入"), this);
-    m_importButton->setToolTip(QStringLiteral("从 JSON 或 CSV 合并导入（ID 冲突自动改名）"));
-    m_exportButton = new QPushButton(QStringLiteral("导出"), this);
-    m_exportButton->setToolTip(QStringLiteral("导出当前全部指令为 JSON 或 CSV（CSV 可用 Excel/WPS 编辑）"));
-    m_restoreButton = new QPushButton(QStringLiteral("恢复默认"), this);
-    m_addButton->setProperty("role", "primary");
-    m_deleteButton->setProperty("role", "danger");
-    bar->addWidget(m_sendButton);
-    bar->addWidget(m_fillExpectedButton);
-    bar->addWidget(m_addButton);
-    bar->addWidget(m_copyButton);
-    bar->addWidget(m_editButton);
-    bar->addWidget(m_deleteButton);
-    bar->addStretch();
-    bar->addWidget(m_importButton);
-    bar->addWidget(m_exportButton);
-    bar->addWidget(m_restoreButton);
-    root->addLayout(bar);
+    m_addButton = new QPushButton(QStringLiteral("+ 新增指令"), listCard);
+    m_addButton->setProperty("role", QStringLiteral("primary"));
 
-    m_tree = new QTreeWidget(this);
+    auto *toolbar = new QHBoxLayout;
+    toolbar->setSpacing(8);
+    toolbar->addWidget(m_searchEdit, 1);
+    toolbar->addWidget(m_addButton);
+    listCard->bodyLayout()->addLayout(toolbar);
+
+    m_tree = new QTreeWidget(listCard);
     m_tree->setColumnCount(5);
     m_tree->setHeaderLabels({QStringLiteral("名称 / 分组"), QStringLiteral("发送内容"),
                              QStringLiteral("正确回复"), QStringLiteral("说明"), QStringLiteral("状态")});
     m_tree->header()->setSectionResizeMode(0, QHeaderView::Interactive);
-    m_tree->setColumnWidth(0, 265);
-    m_tree->setColumnWidth(1, 180);
-    m_tree->setColumnWidth(2, 140);
-    m_tree->setColumnWidth(3, 240);
+    m_tree->setColumnWidth(0, 240);
+    m_tree->setColumnWidth(1, 165);
+    m_tree->setColumnWidth(2, 130);
+    m_tree->setColumnWidth(3, 180);
     m_tree->setUniformRowHeights(true);
     m_tree->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_tree->setAlternatingRowColors(true);
-    root->addWidget(m_tree, 1);
+    listCard->bodyLayout()->addWidget(m_tree, 1);
 
+    // 右侧：常驻指令详情与快速调试检查器
+    auto *inspectorCard = new SectionCard(QStringLiteral("指令详情与调试"), QString(), split);
+    inspectorCard->setMinimumWidth(310);
+    m_inspectorBadge = new StatusBadge(QStringLiteral("未选中"), StatusBadge::Tone::Neutral, inspectorCard);
+    inspectorCard->addHeaderWidget(m_inspectorBadge);
+
+    auto *idBox = new QFrame(inspectorCard);
+    idBox->setProperty("role", QStringLiteral("subtleCard"));
+    auto *idLayout = new QVBoxLayout(idBox);
+    idLayout->setContentsMargins(10, 8, 10, 8);
+    idLayout->setSpacing(3);
+    m_inspectorName = new QLabel(QStringLiteral("请从左侧列表选择一条指令"), idBox);
+    m_inspectorName->setProperty("role", QStringLiteral("cardTitle"));
+    m_inspectorName->setWordWrap(true);
+    m_inspectorId = new QLabel(QStringLiteral("—"), idBox);
+    m_inspectorId->setProperty("role", QStringLiteral("code"));
+    m_inspectorId->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    idLayout->addWidget(m_inspectorName);
+    idLayout->addWidget(m_inspectorId);
+    inspectorCard->bodyLayout()->addWidget(idBox);
+
+    auto addFieldBox = [inspectorCard](const QString &caption, QLabel **outLabel) {
+        auto *box = new QFrame(inspectorCard);
+        box->setProperty("role", QStringLiteral("subtleCard"));
+        auto *layout = new QVBoxLayout(box);
+        layout->setContentsMargins(10, 8, 10, 8);
+        layout->setSpacing(4);
+        auto *title = new QLabel(caption, box);
+        title->setProperty("role", QStringLiteral("muted"));
+        auto *val = new QLabel(QStringLiteral("—"), box);
+        val->setProperty("role", QStringLiteral("code"));
+        val->setWordWrap(true);
+        val->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        layout->addWidget(title);
+        layout->addWidget(val);
+        inspectorCard->bodyLayout()->addWidget(box);
+        *outLabel = val;
+    };
+
+    addFieldBox(QStringLiteral("发送文本"), &m_inspectorSend);
+    addFieldBox(QStringLiteral("实际线缆发送帧（含 BCC 预览）"), &m_inspectorWire);
+    addFieldBox(QStringLiteral("期望回复"), &m_inspectorReply);
+
+    m_inspectorDesc = new QLabel(inspectorCard);
+    m_inspectorDesc->setProperty("role", QStringLiteral("muted"));
+    m_inspectorDesc->setWordWrap(true);
+    inspectorCard->bodyLayout()->addWidget(m_inspectorDesc);
+    inspectorCard->bodyLayout()->addStretch(1);
+
+    m_sendButton = new QPushButton(QStringLiteral("立即单发"), inspectorCard);
+    m_sendButton->setProperty("role", QStringLiteral("primary"));
+    m_sendButton->setToolTip(QStringLiteral("把选中指令立即发送一次（需先用顶部连接条打开串口或网口）"));
+
+    m_fillExpectedButton = new QPushButton(QStringLiteral("填入最近接收"), inspectorCard);
+    m_fillExpectedButton->setToolTip(
+        QStringLiteral("把最近一包接收写入选中指令的正确回复（内置指令请先复制）"));
+    m_copyButton = new QPushButton(QStringLiteral("复制"), inspectorCard);
+    m_editButton = new QPushButton(QStringLiteral("修改"), inspectorCard);
+    m_deleteButton = new QPushButton(QStringLiteral("删除"), inspectorCard);
+    m_deleteButton->setProperty("role", QStringLiteral("danger"));
+
+    auto *primaryActions = new QHBoxLayout;
+    primaryActions->setSpacing(8);
+    primaryActions->addWidget(m_sendButton, 1);
+    primaryActions->addWidget(m_fillExpectedButton);
+
+    auto *manageActions = new QHBoxLayout;
+    manageActions->setSpacing(8);
+    manageActions->addWidget(m_copyButton, 1);
+    manageActions->addWidget(m_editButton, 1);
+    manageActions->addWidget(m_deleteButton);
+
+    inspectorCard->bodyLayout()->addLayout(primaryActions);
+    inspectorCard->bodyLayout()->addLayout(manageActions);
+
+    split->addWidget(listCard);
+    split->addWidget(inspectorCard);
+    split->setStretchFactor(0, 7);
+    split->setStretchFactor(1, 3);
+    split->setSizes({760, 340});
+    root->addWidget(split, 1);
+
+    connect(multiBtn, &QPushButton::clicked, this, &CommandLibraryPage::multichannelRequested);
     connect(m_searchEdit, &QLineEdit::textChanged, this, &CommandLibraryPage::onSearchChanged);
     connect(m_tree, &QTreeWidget::itemSelectionChanged, this, &CommandLibraryPage::onSelectionChanged);
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this, &CommandLibraryPage::editCommand);
@@ -122,9 +205,9 @@ void CommandLibraryPage::buildUi()
     connect(m_deleteButton, &QPushButton::clicked, this, &CommandLibraryPage::deleteCommand);
     connect(m_sendButton, &QPushButton::clicked, this, &CommandLibraryPage::sendOnce);
     connect(m_fillExpectedButton, &QPushButton::clicked, this, &CommandLibraryPage::fillExpectedFromLastRx);
-    connect(m_importButton, &QPushButton::clicked, this, &CommandLibraryPage::importLibrary);
-    connect(m_exportButton, &QPushButton::clicked, this, &CommandLibraryPage::exportLibrary);
-    connect(m_restoreButton, &QPushButton::clicked, this, &CommandLibraryPage::restoreDefaults);
+    connect(importAct, &QAction::triggered, this, &CommandLibraryPage::importLibrary);
+    connect(exportAct, &QAction::triggered, this, &CommandLibraryPage::exportLibrary);
+    connect(restoreAct, &QAction::triggered, this, &CommandLibraryPage::restoreDefaults);
 }
 
 void CommandLibraryPage::reload()
@@ -161,6 +244,7 @@ void CommandLibraryPage::reload()
         m_tree->topLevelItem(0)->setSizeHint(0, QSize(0, 30));
     }
     m_tree->expandAll();
+    onSelectionChanged();
 }
 
 QString CommandLibraryPage::selectedCommandId() const
@@ -170,6 +254,58 @@ QString CommandLibraryPage::selectedCommandId() const
         return {};
     }
     return sel.first()->data(0, kIdRole).toString();
+}
+
+void CommandLibraryPage::updateInspector(const CommandItem *item)
+{
+    if (!item) {
+        m_inspectorBadge->setStatus(QStringLiteral("未选中"), StatusBadge::Tone::Neutral);
+        m_inspectorName->setText(QStringLiteral("请从左侧列表选择一条指令"));
+        m_inspectorId->setText(QStringLiteral("—"));
+        m_inspectorSend->setText(QStringLiteral("—"));
+        m_inspectorWire->setText(QStringLiteral("—"));
+        m_inspectorReply->setText(QStringLiteral("—"));
+        m_inspectorDesc->setText(QString());
+        return;
+    }
+
+    if (!item->enabled) {
+        m_inspectorBadge->setStatus(QStringLiteral("已禁用"), StatusBadge::Tone::Warning);
+    } else if (item->builtin) {
+        m_inspectorBadge->setStatus(QStringLiteral("内置只读"), StatusBadge::Tone::Primary);
+    } else {
+        m_inspectorBadge->setStatus(QStringLiteral("自定义"), StatusBadge::Tone::Success);
+    }
+
+    m_inspectorName->setText(item->commandName);
+    m_inspectorId->setText(item->commandId);
+    m_inspectorSend->setText(QStringLiteral("%1（%2）").arg(item->sendData, item->sendFormat.toUpper()));
+
+    bool ok = true;
+    QByteArray payload = item->sendFormat == QStringLiteral("ascii")
+        ? PacketBuilder::fromAsciiEscaped(item->sendData, &ok)
+        : PacketBuilder::decodeCommandText(item->sendFormat, item->sendData, &ok);
+    if (ok && item->sendFormat == QStringLiteral("hex") && item->enableBcc) {
+        payload = PacketBuilder::appendBcc(payload);
+    }
+    m_inspectorWire->setText(ok ? QStringLiteral("%1%2").arg(PacketBuilder::toHexText(payload),
+                                                            item->enableBcc ? QStringLiteral("  [含 BCC]")
+                                                                            : QString())
+                                : QStringLiteral("（报文格式解析失败）"));
+
+    m_inspectorReply->setText(item->expectedReply.isEmpty()
+                                  ? QStringLiteral("（空：收到任意回复即算成功）")
+                                  : QStringLiteral("%1（%2）")
+                                        .arg(item->expectedReply, item->expectedReplyFormat.toUpper()));
+
+    QStringList meta;
+    if (!item->description.isEmpty()) {
+        meta << item->description;
+    }
+    if (!item->remark.isEmpty()) {
+        meta << QStringLiteral("备注：%1").arg(item->remark);
+    }
+    m_inspectorDesc->setText(meta.join(QLatin1Char('\n')));
 }
 
 void CommandLibraryPage::onSelectionChanged()
@@ -184,6 +320,7 @@ void CommandLibraryPage::onSelectionChanged()
     m_deleteButton->setEnabled(isLeaf && !builtin);
     m_sendButton->setEnabled(isLeaf && !m_transport->isSendPending());
     m_fillExpectedButton->setEnabled(isLeaf);
+    updateInspector(item);
 }
 
 void CommandLibraryPage::onSearchChanged()

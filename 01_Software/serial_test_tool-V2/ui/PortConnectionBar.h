@@ -4,13 +4,19 @@
 #include "core/Ch9121ConfigClient.h"
 
 class LinkHub;
+class StatusBadge;
 
 class QComboBox;
+class QFrame;
 class QLineEdit;
 class QPushButton;
 class QRadioButton;
 class QSpinBox;
 class QStackedWidget;
+
+namespace Ui {
+class PortConnectionBar;
+}
 
 // 常驻顶栏：串口或 CH9121 网口（互斥）。所有页共用。
 class PortConnectionBar : public QWidget
@@ -19,6 +25,7 @@ class PortConnectionBar : public QWidget
 
 public:
     explicit PortConnectionBar(LinkHub *link, QWidget *parent = nullptr);
+    ~PortConnectionBar() override;
 
     void setTestRunning(bool running);
 
@@ -40,10 +47,14 @@ private slots:
 
 private:
     void buildUi();
+    void buildSerialParamsPopover();
+    void updateSerialParamsLabel();
+    void updateConnectionBadge();
     void loadSettings();
     void updateControlState();
     bool networkMode() const;
 
+    Ui::PortConnectionBar *m_ui = nullptr;
     LinkHub *m_link = nullptr;
     bool m_testRunning = false;
     bool m_scanning = false;
@@ -58,6 +69,8 @@ private:
     QComboBox *m_portCombo = nullptr;
     QPushButton *m_refreshButton = nullptr;
     QComboBox *m_baudCombo = nullptr;
+    QPushButton *m_serialParamsButton = nullptr;
+    QFrame *m_serialParamsPopup = nullptr;
     QComboBox *m_dataBitsCombo = nullptr;
     QComboBox *m_parityCombo = nullptr;
     QComboBox *m_stopBitsCombo = nullptr;
@@ -70,4 +83,5 @@ private:
     QSpinBox *m_tcpPortSpin = nullptr;
     QPushButton *m_tcpButton = nullptr;
     QPushButton *m_configButton = nullptr;
+    StatusBadge *m_connBadge = nullptr;
 };

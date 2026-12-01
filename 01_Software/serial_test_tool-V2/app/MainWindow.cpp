@@ -1,8 +1,10 @@
 #include "app/MainWindow.h"
 
 #include "core/IByteTransport.h"
-#include "core/TestPlan.h"
+#include "core/PacketBuilder.h"
 #include "core/PlanAssessment.h"
+#include "core/TestPlan.h"
+#include "ui/AppStyle.h"
 #include "ui/AutoSendPage.h"
 #include "ui/BasicSerialPage.h"
 #include "ui/CommandLibraryPage.h"
@@ -10,19 +12,35 @@
 #include "ui/ResultPage.h"
 #include "ui/SettingsPage.h"
 
-#include <QLabel>
 #include <QCloseEvent>
-#include <QGridLayout>
-#include <QHBoxLayout>
-#include <QScreen>
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QFrame>
 #include <QGuiApplication>
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScreen>
+#include <QStackedWidget>
 #include <QStatusBar>
-#include <QTabWidget>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
+
+namespace {
+QString formatByteCount(quint64 bytes)
+{
+    if (bytes >= 1024ULL * 1024ULL) {
+        return QStringLiteral("%1 MB").arg(static_cast<double>(bytes) / (1024.0 * 1024.0), 0, 'f', 2);
+    }
+    if (bytes >= 1024ULL) {
+        return QStringLiteral("%1 KB").arg(static_cast<double>(bytes) / 1024.0, 0, 'f', 1);
+    }
+    return QStringLiteral("%1 B").arg(bytes);
+}
+} // namespace
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
@@ -33,8 +51,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 
     buildUi();
 
-    connect(&m_link, &IByteTransport::portStateChanged, this, &MainWindow::onPortStateChanged);
     connect(&m_link, &IByteTransport::logMessage, this, &MainWindow::onLogMessage);
+    connect(&m_link, &IByteTransport::bytesSent, this,
+            [this](const QByteArray &data) { recordBusActivity(QStringLiteral("TX"), data); });
+    connect(&m_link, &IByteTransport::bytesReceived, this,
+            [this](const QByteArray &data) { recordBusActivity(QStringLiteral("RX"), data); });
     connect(&m_link, &IByteTransport::sendFailed, this,
             [this](quint64 requestId, qint64 writtenBytes, const QString &reason) {
                 if (requestId == 0) {
@@ -42,8 +63,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
                         QStringLiteral("手动发送中断，已写入 %1 字节：%2").arg(writtenBytes).arg(reason));
                 }
             });
-
-    onPortStateChanged(false);
 }
 
 void MainWindow::buildUi()
@@ -54,32 +73,133 @@ void MainWindow::buildUi()
     setMinimumSize(1040, 640);
 
     auto *central = new QWidget(this);
-    auto *layout = new QVBoxLayout(central);
-    layout->setContentsMargins(14, 12, 14, 0);
-    layout->setSpacing(8);
+    auto *root = new QVBoxLayout(central);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
 
-    m_portBar = new PortConnectionBar(&m_link, central);
-    layout->addWidget(m_portBar);
+    auto *topWrap = new QWidget(central);
+    auto *topLayout = new QVBoxLayout(topWrap);
+    topLayout->setContentsMargins(10, 8, 10, 8);
+    topLayout->setSpacing(0);
+    m_portBar = new PortConnectionBar(&m_link, topWrap);
+    topLayout->addWidget(m_portBar);
+    root->addWidget(topWrap);
 
-    m_tabs = new QTabWidget(central);
-    m_serialPage = new BasicSerialPage(&m_link, m_tabs);
-    m_tabs->addTab(m_serialPage, QStringLiteral("收发监视"));
-    auto *libraryPage = new CommandLibraryPage(&m_library, &m_link, m_tabs);
-    m_tabs->addTab(libraryPage, QStringLiteral("指令库"));
-    auto *autoPage = new AutoSendPage(&m_library, &m_engine, &m_link, m_tabs);
-    m_autoPage = autoPage;
-    connect(libraryPage, &CommandLibraryPage::multichannelRequested, this, [this, autoPage] {
-        m_tabs->setCurrentWidget(autoPage);
-        autoPage->generateMultichannelPlan();
-    });
-    m_resultPage = new ResultPage(&m_engine, m_tabs);
-    m_tabs->addTab(autoPage, QStringLiteral("自动测试"));
-    m_tabs->addTab(m_resultPage, QStringLiteral("结果与日志"));
-    m_tabs->addTab(new SettingsPage(&m_log, m_tabs), QStringLiteral("设置"));
-    layout->addWidget(m_tabs, 1);
+    auto *workspace = new QWidget(central);
+    auto *workLayout = new QHBoxLayout(workspace);
+    workLayout->setContentsMargins(0, 0, 0, 0);
+    workLayout->setSpacing(0);
+
+    // 左侧导航栏
+    auto *sidebar = new QWidget(workspace);
+    sidebar->setObjectName(QStringLiteral("sidebarRail"));
+    sidebar->setAttribute(Qt::WA_StyledBackground, true);
+    sidebar->setFixedWidth(182);
+    auto *sideLayout = new QVBoxLayout(sidebar);
+    sideLayout->setContentsMargins(10, 12, 10, 10);
+    sideLayout->setSpacing(4);
+
+    auto *brandRow = new QHBoxLayout;
+    brandRow->setContentsMargins(12, 2, 8, 8);
+    brandRow->setSpacing(8);
+    auto *iconLabel = new QLabel(sidebar);
+    iconLabel->setPixmap(QIcon(QStringLiteral(":/app-icon.ico")).pixmap(22, 22));
+    auto *brandTextCol = new QVBoxLayout;
+    brandTextCol->setContentsMargins(0, 0, 0, 0);
+    brandTextCol->setSpacing(1);
+    auto *brandTitle = new QLabel(QStringLiteral("SerialLink"), sidebar);
+    brandTitle->setProperty("role", QStringLiteral("cardTitle"));
+    auto *brandVer = new QLabel(QStringLiteral("V%1").arg(QCoreApplication::applicationVersion()), sidebar);
+    brandVer->setProperty("role", QStringLiteral("muted"));
+    brandTextCol->addWidget(brandTitle);
+    brandTextCol->addWidget(brandVer);
+    brandRow->addWidget(iconLabel);
+    brandRow->addLayout(brandTextCol, 1);
+    sideLayout->addLayout(brandRow);
+
+    auto *sectionLabel = new QLabel(QStringLiteral("工作区"), sidebar);
+    sectionLabel->setProperty("role", QStringLiteral("navSection"));
+    sectionLabel->setContentsMargins(12, 4, 12, 4);
+    sideLayout->addWidget(sectionLabel);
+
+    m_pages = new QStackedWidget(workspace);
+    m_serialPage = new BasicSerialPage(&m_link, m_pages);
+    m_libraryPage = new CommandLibraryPage(&m_library, &m_link, m_pages);
+    m_autoPage = new AutoSendPage(&m_library, &m_engine, &m_link, m_pages);
+    m_resultPage = new ResultPage(&m_engine, m_pages);
+    m_settingsPage = new SettingsPage(&m_log, m_pages);
+
+    m_pages->addWidget(m_serialPage);
+    m_pages->addWidget(m_libraryPage);
+    m_pages->addWidget(m_autoPage);
+    m_pages->addWidget(m_resultPage);
+    m_pages->addWidget(m_settingsPage);
+
+    addNavItem(sideLayout, QStringLiteral("收发监视"), QStringLiteral(":/icons/monitor.svg"), m_serialPage);
+    addNavItem(sideLayout, QStringLiteral("指令库"), QStringLiteral(":/icons/library.svg"), m_libraryPage);
+    addNavItem(sideLayout, QStringLiteral("自动测试台"), QStringLiteral(":/icons/play.svg"), m_autoPage);
+    addNavItem(sideLayout, QStringLiteral("结果与报告"), QStringLiteral(":/icons/chart.svg"), m_resultPage);
+    sideLayout->addStretch(1);
+
+    auto *divider = new QFrame(sidebar);
+    divider->setProperty("role", QStringLiteral("divider"));
+    sideLayout->addWidget(divider);
+
+    m_drawerToggle = new QPushButton(QStringLiteral("实时快照：展开"), sidebar);
+    m_drawerToggle->setProperty("role", QStringLiteral("navItem"));
+    m_drawerToggle->setProperty("active", false);
+    m_drawerToggle->setIcon(AppStyle::tintedIcon(QStringLiteral(":/icons/drawer.svg"), QColor("#475569"), 16));
+    m_drawerToggle->setIconSize(QSize(16, 16));
+    m_drawerToggle->setCursor(Qt::PointingHandCursor);
+    m_drawerToggle->setCheckable(true);
+    m_drawerToggle->setChecked(true);
+    sideLayout->addWidget(m_drawerToggle);
+
+    addNavItem(sideLayout, QStringLiteral("设置与日志"), QStringLiteral(":/icons/settings.svg"), m_settingsPage);
+
+    // 右侧主内容列：堆栈页面 + 底部实时总线快照条
+    auto *contentCol = new QWidget(workspace);
+    auto *contentLayout = new QVBoxLayout(contentCol);
+    contentLayout->setContentsMargins(0, 0, 0, 0);
+    contentLayout->setSpacing(0);
+    contentLayout->addWidget(m_pages, 1);
+
+    m_liveDrawer = new QFrame(contentCol);
+    m_liveDrawer->setObjectName(QStringLiteral("liveDrawer"));
+    m_liveDrawer->setFixedHeight(34);
+    auto *drawerLayout = new QHBoxLayout(m_liveDrawer);
+    drawerLayout->setContentsMargins(14, 4, 14, 4);
+    drawerLayout->setSpacing(10);
+    auto *drawerTitle = new QLabel(QStringLiteral("总线快照"), m_liveDrawer);
+    drawerTitle->setProperty("role", QStringLiteral("cardTitle"));
+    m_drawerPreview = new QLabel(QStringLiteral("等待链路收发报文…"), m_liveDrawer);
+    m_drawerPreview->setProperty("role", QStringLiteral("code"));
+    m_drawerPreview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    auto *openMonitorBtn = new QPushButton(QStringLiteral("打开完整监视 →"), m_liveDrawer);
+    openMonitorBtn->setProperty("role", QStringLiteral("ghost"));
+    drawerLayout->addWidget(drawerTitle);
+    drawerLayout->addWidget(m_drawerPreview, 1);
+    drawerLayout->addWidget(openMonitorBtn);
+    contentLayout->addWidget(m_liveDrawer);
+
+    workLayout->addWidget(sidebar);
+    workLayout->addWidget(contentCol, 1);
+    root->addWidget(workspace, 1);
     setCentralWidget(central);
 
-    connect(autoPage, &AutoSendPage::runningChanged, this, &MainWindow::onAutoRunningChanged);
+    selectPage(m_serialPage);
+
+    connect(m_drawerToggle, &QPushButton::toggled, this, [this](bool on) {
+        m_liveDrawer->setVisible(on);
+        m_drawerToggle->setText(on ? QStringLiteral("实时快照：展开") : QStringLiteral("实时快照：收起"));
+    });
+    connect(openMonitorBtn, &QPushButton::clicked, this, [this] { selectPage(m_serialPage); });
+
+    connect(m_libraryPage, &CommandLibraryPage::multichannelRequested, this, [this] {
+        selectPage(m_autoPage);
+        m_autoPage->generateMultichannelPlan();
+    });
+    connect(m_autoPage, &AutoSendPage::runningChanged, this, &MainWindow::onAutoRunningChanged);
 
     connect(&m_engine, &AutoSendEngine::started, this, &MainWindow::beginTestLog);
     connect(&m_engine, &AutoSendEngine::stateChanged, this, &MainWindow::onEngineStateForLog);
@@ -96,64 +216,119 @@ void MainWindow::buildUi()
     connect(&m_log, &LogManager::statusChanged, m_resultPage, &ResultPage::setLogStatus);
     connect(&m_log, &LogManager::idle, this, &MainWindow::onLogsIdle);
 
-    // 三个等宽区域让链路状态始终位于窗口正中，不受作者/消息长度影响。
+    // 精简底部遥测状态栏
     auto *footer = new QWidget(this);
-    footer->setObjectName(QStringLiteral("appFooter"));
-    auto *footerLayout = new QGridLayout(footer);
-    footerLayout->setContentsMargins(8, 0, 8, 0);
-    footerLayout->setHorizontalSpacing(8);
-    auto *left = new QWidget(footer);
-    left->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    auto *leftLayout = new QHBoxLayout(left);
-    leftLayout->setContentsMargins(0, 0, 0, 0);
-    auto *version = new QLabel(QStringLiteral("V%1").arg(QCoreApplication::applicationVersion()), left);
-    version->setObjectName(QStringLiteral("appVersion"));
-    m_statusMessageLabel = new QLabel(left);
+    auto *footerLayout = new QHBoxLayout(footer);
+    footerLayout->setContentsMargins(4, 0, 4, 0);
+    footerLayout->setSpacing(12);
+
+    m_statusMessageLabel = new QLabel(QStringLiteral("就绪"), footer);
     m_statusMessageLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    leftLayout->addWidget(version);
-    leftLayout->addWidget(m_statusMessageLabel, 1);
-    m_portStatusLabel = new QLabel(footer);
-    m_portStatusLabel->setObjectName(QStringLiteral("linkStatus"));
-    m_portStatusLabel->setAlignment(Qt::AlignCenter);
-    m_portStatusLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    m_creditLabel = new QLabel(QStringLiteral("AlanStewart"), footer);
-    m_creditLabel->setObjectName(QStringLiteral("appAuthor"));
-    m_creditLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    m_creditLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    footerLayout->addWidget(left, 0, 0);
-    footerLayout->addWidget(m_portStatusLabel, 0, 1);
-    footerLayout->addWidget(m_creditLabel, 0, 2);
     auto *logStatus = new QLabel(footer);
-    logStatus->setObjectName(QStringLiteral("logStatus"));
     logStatus->setTextFormat(Qt::PlainText);
-    logStatus->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     logStatus->hide();
-    footerLayout->addWidget(logStatus, 1, 0, 1, 3);
+    m_telemetryLabel = new QLabel(QStringLiteral("TX: 0 B · RX: 0 B"), footer);
+    m_telemetryLabel->setProperty("role", QStringLiteral("muted"));
+
+    footerLayout->addWidget(m_statusMessageLabel, 1);
+    footerLayout->addWidget(logStatus);
+    footerLayout->addWidget(m_telemetryLabel);
+
     connect(&m_log, &LogManager::statusChanged, logStatus, [logStatus](const QString &status) {
         logStatus->setText(status);
         logStatus->setToolTip(status);
         logStatus->setVisible(!status.isEmpty());
     });
-    for (int col = 0; col < 3; ++col)
-        footerLayout->setColumnStretch(col, 1);
+
     statusBar()->setSizeGripEnabled(false);
     statusBar()->addPermanentWidget(footer, 1);
 
     m_statusMessageTimer = new QTimer(this);
     m_statusMessageTimer->setSingleShot(true);
-    connect(m_statusMessageTimer, &QTimer::timeout, this, [this]() { m_statusMessageLabel->clear(); });
+    connect(m_statusMessageTimer, &QTimer::timeout, this,
+            [this]() { m_statusMessageLabel->setText(QStringLiteral("就绪")); });
+
+    m_telemetryTimer = new QTimer(this);
+    m_telemetryTimer->setInterval(150);
+    m_telemetryTimer->setSingleShot(true);
+    connect(m_telemetryTimer, &QTimer::timeout, this, &MainWindow::flushTelemetry);
+
     m_logExitTimer = new QTimer(this);
     m_logExitTimer->setSingleShot(true);
     m_logExitTimer->setInterval(5000);
     connect(m_logExitTimer, &QTimer::timeout, this, [this] { askAboutLogClose(); });
 }
 
-void MainWindow::onPortStateChanged(bool open)
+void MainWindow::addNavItem(QVBoxLayout *navLayout, const QString &text, const QString &iconPath,
+                            QWidget *page)
 {
-    m_portStatusLabel->setText(
-        open ? QStringLiteral("链路：已连接（%1 %2）").arg(m_link.portName(), m_link.paramsText())
-             : (m_link.isConnecting() ? QStringLiteral("链路：连接中…") : QStringLiteral("链路：未连接")));
-    m_portStatusLabel->setToolTip(m_portStatusLabel->text());
+    auto *btn = new QPushButton(text, navLayout->parentWidget());
+    btn->setProperty("role", QStringLiteral("navItem"));
+    btn->setProperty("active", false);
+    btn->setIcon(AppStyle::tintedIcon(iconPath, QColor("#475569"), 16));
+    btn->setIconSize(QSize(16, 16));
+    btn->setCursor(Qt::PointingHandCursor);
+    navLayout->addWidget(btn);
+    m_navButtons.insert(page, btn);
+    m_navIcons.insert(page, iconPath);
+    connect(btn, &QPushButton::clicked, this, [this, page] { selectPage(page); });
+}
+
+void MainWindow::selectPage(QWidget *page)
+{
+    if (!page || m_pages->indexOf(page) < 0) {
+        return;
+    }
+    m_pages->setCurrentWidget(page);
+    for (auto it = m_navButtons.begin(); it != m_navButtons.end(); ++it) {
+        const bool active = (it.key() == page);
+        if (it.value()->property("active").toBool() != active) {
+            it.value()->setProperty("active", active);
+            AppStyle::repolish(it.value());
+        }
+        const QString iconPath = m_navIcons.value(it.key());
+        if (!iconPath.isEmpty()) {
+            const QColor col = !it.value()->isEnabled() ? QColor("#cbd5e1")
+                               : active                 ? QColor("#1d4ed8")
+                                                        : QColor("#475569");
+            it.value()->setIcon(AppStyle::tintedIcon(iconPath, col, 16));
+        }
+    }
+}
+
+void MainWindow::recordBusActivity(const QString &dir, const QByteArray &data)
+{
+    if (dir == QStringLiteral("TX")) {
+        m_txBytes += static_cast<quint64>(data.size());
+    } else {
+        m_rxBytes += static_cast<quint64>(data.size());
+    }
+    const QByteArray sample = data.left(48);
+    QString preview = PacketBuilder::toHexText(sample);
+    if (data.size() > sample.size()) {
+        preview += QStringLiteral(" … (%1 B)").arg(data.size());
+    }
+    m_latestBusText = QStringLiteral("[%1] %2  %3")
+                          .arg(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz")), dir,
+                               preview);
+    m_telemetryDirty = true;
+    if (!m_telemetryTimer->isActive()) {
+        m_telemetryTimer->start();
+    }
+}
+
+void MainWindow::flushTelemetry()
+{
+    if (!m_telemetryDirty) {
+        return;
+    }
+    m_telemetryDirty = false;
+    m_telemetryLabel->setText(
+        QStringLiteral("TX: %1 · RX: %2").arg(formatByteCount(m_txBytes), formatByteCount(m_rxBytes)));
+    if (!m_latestBusText.isEmpty() && m_liveDrawer->isVisible()) {
+        m_drawerPreview->setText(m_latestBusText);
+        m_drawerPreview->setToolTip(m_latestBusText);
+    }
 }
 
 void MainWindow::onLogMessage(const QString &message)
@@ -184,7 +359,6 @@ void MainWindow::beginTestLog()
     if (snapshot.size() > TestPlan::MaxFileBytes) {
         plan.settings.remove(QStringLiteral("serial_params"));
         plan.settings.remove(QStringLiteral("link"));
-        // 重新打开计划时由 settings 中的统一超时覆盖步骤字段。
         for (CommandItem &step : plan.steps) {
             step.timeoutMode = QStringLiteral("auto");
             step.timeoutMs = 10;
@@ -220,13 +394,28 @@ void MainWindow::onEngineStateForLog(AutoSendEngine::State state, const QString 
 
 void MainWindow::onAutoRunningChanged(bool running)
 {
-    // 运行中锁指令库/设置，保留串口收发（只看监视）、自动发送、结果页。
+    // 运行中锁指令库/设置，保留收发监视、自动测试台、结果与报告页。
     m_portBar->setTestRunning(running);
     m_serialPage->setTestRunning(running);
-    for (int i = 0; i < m_tabs->count(); ++i) {
-        QWidget *page = m_tabs->widget(i);
+    for (auto it = m_navButtons.begin(); it != m_navButtons.end(); ++it) {
+        QWidget *page = it.key();
         const bool keepEnabled = (page == m_autoPage || page == m_resultPage || page == m_serialPage);
-        m_tabs->setTabEnabled(i, !running || keepEnabled);
+        const bool enabled = !running || keepEnabled;
+        it.value()->setEnabled(enabled);
+        const QString iconPath = m_navIcons.value(page);
+        if (!iconPath.isEmpty()) {
+            const bool active = it.value()->property("active").toBool();
+            const QColor col = !enabled ? QColor("#cbd5e1")
+                               : active ? QColor("#1d4ed8")
+                                        : QColor("#475569");
+            it.value()->setIcon(AppStyle::tintedIcon(iconPath, col, 16));
+        }
+    }
+    if (running) {
+        QWidget *cur = m_pages->currentWidget();
+        if (cur != m_autoPage && cur != m_resultPage && cur != m_serialPage) {
+            selectPage(m_autoPage);
+        }
     }
 }
 

@@ -53,19 +53,26 @@ qt_add_executable(serial_test_tool
     core/TestVerdict.h
     ui/Ch9121ConfigDialog.cpp
     ui/Ch9121ConfigDialog.h
+    ui/Ch9121ConfigDialog.ui
     ui/PortConnectionBar.cpp
     ui/PortConnectionBar.h
+    ui/PortConnectionBar.ui
     ui/BasicSerialPage.cpp
     ui/BasicSerialPage.h
+    ui/BasicSerialPage.ui
     ui/CommandEditDialog.cpp
     ui/CommandEditDialog.h
+    ui/CommandEditDialog.ui
     ui/CommandTreeBuilder.cpp
     ui/CommandTreeBuilder.h
     ui/CommandLibraryPage.cpp
     ui/CommandLibraryPage.h
     ui/AutoSendPage.cpp
     ui/AutoSendPage.h
-    ui/MultichannelDialog.cpp ui/MultichannelDialog.h
+    ui/TestConfigPanel.cpp
+    ui/TestConfigPanel.h
+    ui/TestConfigPanel.ui
+    ui/MultichannelDialog.cpp ui/MultichannelDialog.h ui/MultichannelDialog.ui
     ui/TestStatsTables.cpp
     ui/TestStatsTables.h
     ui/ResultPage.cpp
@@ -76,6 +83,13 @@ qt_add_executable(serial_test_tool
     ui/TrendChart.h
     ui/SettingsPage.cpp
     ui/SettingsPage.h
+    ui/SettingsPage.ui
+    ui/SectionCard.cpp
+    ui/SectionCard.h
+    ui/KpiTile.cpp
+    ui/KpiTile.h
+    ui/StatusBadge.cpp
+    ui/StatusBadge.h
     resources/resources.qrc
 )
 
@@ -118,12 +132,13 @@ if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     qt_add_executable(ch9121_config_tests
         tests/Ch9121ConfigTest.cpp
-        ui/PortConnectionBar.cpp ui/PortConnectionBar.h
+        ui/PortConnectionBar.cpp ui/PortConnectionBar.h ui/PortConnectionBar.ui
         core/LinkHub.cpp core/LinkHub.h core/SerialTransport.cpp core/SerialTransport.h
         core/Ch9121ConfigProtocol.cpp core/Ch9121ConfigProtocol.h
         core/Ch9121ConfigClient.cpp core/Ch9121ConfigClient.h
         core/NetworkTransport.cpp core/NetworkTransport.h core/NetworkTransportWorker.cpp core/NetworkTransportWorker.h core/IoClock.h core/IByteTransport.h
-        ui/Ch9121ConfigDialog.cpp ui/Ch9121ConfigDialog.h
+        ui/Ch9121ConfigDialog.cpp ui/Ch9121ConfigDialog.h ui/Ch9121ConfigDialog.ui
+        ui/StatusBadge.cpp ui/StatusBadge.h
     )
     target_include_directories(ch9121_config_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_definitions(ch9121_config_tests PRIVATE SERIAL_TEST_TOOL_TESTING)
@@ -140,13 +155,17 @@ if(BUILD_TESTING)
         core/IByteTransport.h core/CommandLibrary.cpp core/CommandLibrary.h
         core/PlaylistStore.cpp core/PlaylistStore.h
         core/CommandHistory.cpp core/CommandHistory.h
-        ui/MultichannelDialog.cpp ui/MultichannelDialog.h
+        ui/MultichannelDialog.cpp ui/MultichannelDialog.h ui/MultichannelDialog.ui
         ui/CommandTreeBuilder.cpp ui/CommandTreeBuilder.h
         ui/AutoSendPage.cpp ui/AutoSendPage.h
-        ui/BasicSerialPage.cpp ui/BasicSerialPage.h
+        ui/TestConfigPanel.cpp ui/TestConfigPanel.h ui/TestConfigPanel.ui
+        ui/BasicSerialPage.cpp ui/BasicSerialPage.h ui/BasicSerialPage.ui
         ui/TestStatsTables.cpp ui/TestStatsTables.h
         ui/ResultPage.cpp ui/ResultPage.h ui/RateBar.cpp ui/RateBar.h
-        ui/TrendChart.cpp ui/TrendChart.h ui/SettingsPage.cpp ui/SettingsPage.h
+        ui/TrendChart.cpp ui/TrendChart.h ui/SettingsPage.cpp ui/SettingsPage.h ui/SettingsPage.ui
+        ui/SectionCard.cpp ui/SectionCard.h
+        ui/KpiTile.cpp ui/KpiTile.h
+        ui/StatusBadge.cpp ui/StatusBadge.h
     )
     target_include_directories(multichannel_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_definitions(multichannel_tests PRIVATE SERIAL_TEST_TOOL_TESTING)

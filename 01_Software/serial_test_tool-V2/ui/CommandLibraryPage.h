@@ -5,21 +5,21 @@
 struct CommandItem;
 class CommandLibrary;
 class IByteTransport;
+class StatusBadge;
 
+class QLabel;
 class QLineEdit;
 class QPushButton;
 class QTreeWidget;
-class QTreeWidgetItem;
 
-// Page 2：协议指令库页（需求 FR-101~114）。
-// 按 协议大类 -> 功能小类 分组的树形+表格显示；搜索；新增/复制/编辑/删除；
-// 内置指令保护（不可删/改，只能复制后改）；恢复默认。
+// 指令库主从管理页：左侧树表搜索管理，右侧常驻指令详情与快速单发检查器。
 class CommandLibraryPage : public QWidget
 {
     Q_OBJECT
 
 public:
     CommandLibraryPage(CommandLibrary *library, IByteTransport *transport, QWidget *parent = nullptr);
+
 signals:
     void multichannelRequested();
 
@@ -39,6 +39,7 @@ private slots:
 
 private:
     void buildUi();
+    void updateInspector(const CommandItem *item);
     QString selectedCommandId() const;
 
     CommandLibrary *m_library = nullptr;
@@ -47,13 +48,19 @@ private:
 
     QLineEdit *m_searchEdit = nullptr;
     QTreeWidget *m_tree = nullptr;
+    QPushButton *m_addButton = nullptr;
+
+    StatusBadge *m_inspectorBadge = nullptr;
+    QLabel *m_inspectorName = nullptr;
+    QLabel *m_inspectorId = nullptr;
+    QLabel *m_inspectorSend = nullptr;
+    QLabel *m_inspectorWire = nullptr;
+    QLabel *m_inspectorReply = nullptr;
+    QLabel *m_inspectorDesc = nullptr;
+
     QPushButton *m_sendButton = nullptr;
     QPushButton *m_fillExpectedButton = nullptr;
-    QPushButton *m_addButton = nullptr;
     QPushButton *m_copyButton = nullptr;
     QPushButton *m_editButton = nullptr;
     QPushButton *m_deleteButton = nullptr;
-    QPushButton *m_importButton = nullptr;
-    QPushButton *m_exportButton = nullptr;
-    QPushButton *m_restoreButton = nullptr;
 };

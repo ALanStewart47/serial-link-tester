@@ -7,22 +7,27 @@
 #include <QWidget>
 
 class IByteTransport;
-
 class QCheckBox;
 class QComboBox;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
+class QRadioButton;
 class QShowEvent;
 class QTimer;
 
-// Page 1：收发监视 + 手动发送。串口开关在 MainWindow 顶栏 PortConnectionBar。
+namespace Ui {
+class BasicSerialPage;
+}
+
+// 收发监视 + 手动发送工作台。串口/网口开关在 MainWindow 顶栏 PortConnectionBar。
 class BasicSerialPage : public QWidget
 {
     Q_OBJECT
 
 public:
     explicit BasicSerialPage(IByteTransport *transport, QWidget *parent = nullptr);
+    ~BasicSerialPage() override;
 
     void setTestRunning(bool running);
 
@@ -60,11 +65,13 @@ private:
     qsizetype m_pendingRecords = 0;
     QTimer *m_monitorTimer = nullptr;
 
+    Ui::BasicSerialPage *m_ui = nullptr;
     IByteTransport *m_transport = nullptr;
     bool m_testRunning = false;
 
     QPlainTextEdit *m_monitor = nullptr;
-    QComboBox *m_displayFormatCombo = nullptr;
+    QRadioButton *m_hexDisplayRadio = nullptr;
+    QRadioButton *m_asciiDisplayRadio = nullptr;
     QCheckBox *m_timestampCheck = nullptr;
     QPushButton *m_clearButton = nullptr;
 
